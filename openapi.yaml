@@ -285,7 +285,7 @@ paths:
       tags: [Notebooks]
       operationId: listNotebooks
       summary: List Notebooks
-      description: Returns all Notebooks that are not archived, in creation order (`created_at` ascending, then `id` ascending). There are no filters and no pagination.
+      description: Returns all Notebooks that are not deleted, in creation order (`created_at` ascending, then `id` ascending). There are no filters and no pagination.
       responses:
         "200":
           headers:
@@ -371,7 +371,7 @@ paths:
       tags: [Notebooks]
       operationId: putNotebook
       summary: Create or rename a Notebook
-      description: Upsert with a client-generated UUIDv7 ID. If the ID does not exist, creates the Notebook (201). If it exists, changes the name (200) and keeps `created_at`. If the ID belongs to an archived Notebook, returns 409.
+      description: Upsert with a client-generated UUIDv7 ID. If the ID does not exist, creates the Notebook (201). If it exists, changes the name (200) and keeps `created_at`. If the ID belongs to a deleted Notebook, returns 409.
       requestBody:
         required: true
         content:
@@ -409,19 +409,19 @@ paths:
           headers:
             Contract-Version:
               $ref: "#/components/headers/ContractVersion"
-          description: The ID belongs to an archived Notebook, or another active Notebook already has the name.
+          description: The ID belongs to a deleted Notebook, or another Notebook that is not deleted already has the requested name. Deleted Notebooks are not restored.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
               examples:
-                archived:
-                  summary: Archived Notebook
+                deleted:
+                  summary: Deleted Notebook
                   value:
                     type: about:blank
                     title: Conflict
                     status: 409
-                    detail: Notebook 0190f3a1-0000-7000-8000-00000000d1a0 was archived.
+                    detail: Notebook 0190f3a1-0000-7000-8000-00000000d1a0 was deleted.
                 nameTaken:
                   summary: Name taken
                   value:
@@ -474,10 +474,10 @@ paths:
           $ref: "#/components/responses/InternalServerError"
     delete:
       tags: [Notebooks]
-      operationId: archiveNotebook
-      summary: Archive a Notebook
+      operationId: deleteNotebook
+      summary: Delete a Notebook
       description: |-
-        Soft delete, even when the Notebook has Notes. The Notebook then returns 404, disappears from the list, and frees its name for another Notebook. There is no unarchive.
+        Soft delete, even when the Notebook has Notes. The Notebook then returns 404, disappears from the list, and frees its name for another Notebook. There is no restore.
 
         The Notebook's Notes do not change: they stay reachable through `/notes/{id}`, but `GET /notes?notebook=` with this Notebook returns 404.
       responses:
@@ -485,7 +485,7 @@ paths:
           headers:
             Contract-Version:
               $ref: "#/components/headers/ContractVersion"
-          description: Notebook archived.
+          description: Notebook deleted.
         "400":
           $ref: "#/components/responses/InvalidNotebookId"
         "403":
@@ -517,7 +517,7 @@ paths:
         - name: notebook
           in: query
           required: true
-          description: ID of a Notebook that is not archived.
+          description: ID of a Notebook that is not deleted.
           schema:
             $ref: "#/components/schemas/Uuidv7"
           example: 0190f3a1-0000-7000-8000-00000000d1a0
@@ -1135,7 +1135,7 @@ components:
       type: string
       minLength: 1
       maxLength: 20
-      description: Leading and trailing whitespace is trimmed, and the limit applies after trimming. An empty or whitespace-only value is rejected. Unique among Notebooks that are not archived, ignoring case.
+      description: Leading and trailing whitespace is trimmed, and the limit applies after trimming. An empty or whitespace-only value is rejected. Unique among Notebooks that are not deleted, ignoring case.
     Notebook:
       type: object
       required: [id, name, created_at, updated_at]
@@ -1172,7 +1172,7 @@ components:
           $ref: "#/components/schemas/NotebookName"
     NotebookReference:
       $ref: "#/components/schemas/Uuidv7"
-      description: ID of a Notebook that is not archived. An unknown or archived Notebook is rejected with 422, even if the Note is already in it. To edit a Note of an archived Notebook with `PUT`, move it to an active Notebook; a `PATCH` without `notebook_id` keeps it where it is.
+      description: ID of a Notebook that is not deleted. The API returns 422 for an unknown or deleted Notebook, even if the Note is already in it. To edit a Note of a deleted Notebook with `PUT`, move it to a Notebook that is not deleted. A `PATCH` without `notebook_id` keeps the Note in its current Notebook.
     Note:
       type: object
       required: [id, notebook_id, content, date, created_at, updated_at]
@@ -1181,7 +1181,7 @@ components:
           $ref: "#/components/schemas/Uuidv7"
         notebook_id:
           $ref: "#/components/schemas/Uuidv7"
-          description: Can point to an archived Notebook, because archiving does not change the Notes.
+          description: Can point to a deleted Notebook because deleting a Notebook preserves its Notes.
         content:
           $ref: "#/components/schemas/NoteContent"
         date:
@@ -1438,7 +1438,7 @@ components:
       headers:
         Contract-Version:
           $ref: "#/components/headers/ContractVersion"
-      description: The `notebook_id` does not exist or was archived.
+      description: The `notebook_id` does not exist or was deleted.
       content:
         application/problem+json:
           schema:
@@ -1450,7 +1450,7 @@ components:
             detail: The Notebook cannot be used.
             errors:
               - pointer: "#/notebook_id"
-                detail: Notebook 0190f3a1-0000-7000-8000-00000000d1a0 does not exist or was archived.
+                detail: Notebook 0190f3a1-0000-7000-8000-00000000d1a0 does not exist or was deleted.
     InvalidTaskId:
       headers:
         Contract-Version:
@@ -1585,7 +1585,7 @@ components:
       headers:
         Contract-Version:
           $ref: "#/components/headers/ContractVersion"
-      description: The Notebook does not exist or was archived.
+      description: The Notebook does not exist or was deleted.
       content:
         application/problem+json:
           schema:
@@ -1599,7 +1599,7 @@ components:
       headers:
         Contract-Version:
           $ref: "#/components/headers/ContractVersion"
-      description: Another Notebook that is not archived already has this name, ignoring case.
+      description: Another Notebook that is not deleted already has this name, ignoring case.
       content:
         application/problem+json:
           schema:
