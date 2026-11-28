@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Journal API
-  version: 0.8.0
+  version: 0.8.1
   description: |-
     API for the Projects, Tasks, Notebooks, and Notes of a single owner.
 
@@ -343,9 +343,9 @@ paths:
       description: |-
         Returns the Tasks that are not deleted, Subtasks included, in no particular order. There is no pagination. The list is flat, and Clients build the tree from `parent_id` and sort it.
 
-        Without filters, the list has every Task that is not deleted, also those of deleted Projects. Different filters combine with a logical AND, and repeated values of `status` combine with a logical OR; `project`, `from` and `to` accept one value each, and a repeated one returns 400, so `?project=00000000-0000-7000-8000-000000000001&to=2026-11-28&status=todo&status=doing` returns the Inbox Tasks that are not done and whose date starts on or before 2026-11-28.
+        Without filters, the list has every Task that is not deleted, also those of deleted Projects. Different filters combine with a logical AND, and repeated values of `status` combine with a logical OR; `project`, `from` and `to` accept one value each, and a repeated one returns 400, so `?project=00000000-0000-7000-8000-000000000001&to=2026-11-28&status=todo&status=doing` returns the trees of the Inbox whose top-level Task is not done and has a date that starts on or before 2026-11-28.
 
-        Each Task matches on its own fields: a matching Subtask keeps its `parent_id` even when its parent does not match and is not in the list. So a list filtered by date or status is not a whole tree: an action that depends on the Subtasks of a Task, such as completing it or moving it, needs the list filtered by `project` alone.
+        Filters return whole trees. `from`, `to` and `status` apply only to top-level Tasks: a top-level Task that matches comes with all its Subtasks, at any depth, whatever their own `date` and `status`, and a Subtask never comes without its top-level Task. `project` is the same for a whole tree.
       parameters:
         - name: project
           in: query
@@ -360,7 +360,7 @@ paths:
           description: |-
             Start of the date range: the start of this Partial Date's period, so `from=2026-12` starts at `2026-12-01T00:00`.
 
-            A Task matches when the period of its `date` overlaps the range, even partially, with the same rule as the Timeline of Notes: a Task on `2026-11` (all of November) matches a range from `2026-11-28` to `2026-11-28`. A Task without a date never matches `from` or `to`.
+            A top-level Task matches when the period of its `date` overlaps the range, even partially, with the same rule as the Timeline of Notes: a Task on `2026-11` (all of November) matches a range from `2026-11-28` to `2026-11-28`. A top-level Task without a date never matches `from` or `to`. The `date` of a Subtask is not checked.
           schema:
             $ref: "#/components/schemas/PartialDateBound"
           example: "2026-11-29"
@@ -375,7 +375,7 @@ paths:
         - name: status
           in: query
           required: false
-          description: Returns only the Tasks with one of these statuses. Repeat the parameter for more than one status, as in `status=todo&status=doing`.
+          description: Returns only the trees whose top-level Task has one of these statuses. The `status` of a Subtask is not checked. Repeat the parameter for more than one status, as in `status=todo&status=doing`.
           style: form
           explode: true
           schema:
@@ -397,18 +397,28 @@ paths:
                 items:
                   $ref: "#/components/schemas/Task"
               examples:
-                subtaskWithUnmatchedParent:
-                  summary: A matching Subtask whose parent does not match
-                  description: "Response to `?from=2026-12-05&to=2026-12-05`: the Subtask matches, and its parent, dated `2026-12-20`, is not in the list."
+                wholeTree:
+                  summary: A matching top-level Task with its Subtask
+                  description: "Response to `?from=2026-12-05&to=2026-12-05&status=todo`: the top-level Task matches, and its Subtask comes with it although its own date and status do not match."
                   value:
+                    - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+                      project_id: 0190f3a4-0000-7000-8000-0000000b0a7d
+                      parent_id: null
+                      title: Paint the fence
+                      description: null
+                      status: todo
+                      priority: 1
+                      date: "2026-12-05"
+                      created_at: "2026-11-28T14:00:00.000Z"
+                      updated_at: "2026-11-28T14:00:00.000Z"
                     - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a91
                       project_id: 0190f3a4-0000-7000-8000-0000000b0a7d
                       parent_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
                       title: Buy paint
                       description: null
-                      status: todo
+                      status: done
                       priority: 2
-                      date: "2026-12-05"
+                      date: "2026-12-01"
                       created_at: "2026-11-28T14:05:00.000Z"
                       updated_at: "2026-11-28T14:05:00.000Z"
         "400":
