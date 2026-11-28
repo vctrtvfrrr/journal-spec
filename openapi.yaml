@@ -345,7 +345,7 @@ paths:
 
         Without filters, the list has every Task that is not deleted, also those of deleted Projects. Different filters combine with a logical AND, and repeated values of `status` combine with a logical OR; `project`, `from` and `to` accept one value each, and a repeated one returns 400, so `?project=00000000-0000-7000-8000-000000000001&to=2026-11-28&status=todo&status=doing` returns the Inbox Tasks that are not done and whose date starts on or before 2026-11-28.
 
-        Each Task matches on its own fields: a matching Subtask keeps its `parent_id` even when its parent does not match and is not in the list.
+        Each Task matches on its own fields: a matching Subtask keeps its `parent_id` even when its parent does not match and is not in the list. So a list filtered by date or status is not a whole tree: an action that depends on the Subtasks of a Task, such as completing it or moving it, needs the list filtered by `project` alone.
       parameters:
         - name: project
           in: query
@@ -1518,7 +1518,7 @@ components:
 
         After the checks of `ParentTaskReference`, the API rejects the Project with 422 and a single error at `/project_id`, checking in this order:
 
-        1. The Project does not exist or was deleted, even if the Task is already in it. To edit a Task of a deleted Project with `PUT`, move it to a Project that is not deleted; omitting `project_id` moves only a top-level Task, to the Inbox.
+        1. The Project does not exist or was deleted, even if the Task is already in it. To edit a top-level Task of a deleted Project with `PUT`, send a Project that is not deleted, or omit `project_id` to move it to the Inbox. A Subtask may omit `project_id` and keep the Project of its parent, even a deleted one.
         2. The Task has a parent, after the change, and the Project is not the Project of that parent.
 
         Only an explicit `project_id` is checked. A Subtask created or moved under a parent whose Project was deleted takes that Project.
