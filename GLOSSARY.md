@@ -5,8 +5,16 @@ A personal journal with task tracking, kept by a single owner across their devic
 ## Language
 
 **Task**:
-A unit of work the owner wants to do, with a status and a priority.
+A unit of work the owner wants to do, with a status and a priority, kept in a Project. It may be placed in time by a Partial Date, past or future.
 _Avoid_: Todo, item
+
+**Project**:
+A named collection of Tasks. Every Task belongs to exactly one Project, and a Subtask always belongs to the Project of its parent.
+_Avoid_: List, area
+
+**Inbox**:
+The Project that always exists and that the owner cannot rename or delete. Tasks go there unless the owner picks another Project.
+_Avoid_: Default project
 
 **Subtask**:
 A Task with a parent Task. Tasks nest up to four levels deep, counting a top-level Task as level 1.

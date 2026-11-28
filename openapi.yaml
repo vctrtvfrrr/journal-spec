@@ -1,9 +1,11 @@
 openapi: 3.1.0
 info:
   title: Journal API
-  version: 0.7.0
+  version: 0.8.0
   description: |-
-    API for the Tasks, Notebooks, and Notes of a single owner.
+    API for the Projects, Tasks, Notebooks, and Notes of a single owner.
+
+    Collections are returned in no particular order, and Clients sort them locally. The Timeline of Notes is the exception, because its pagination depends on its order.
 
     Every request must send `Contract-Version` with the version of this contract that the Client was built with, and every response carries the version the API implements. A CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) is exempt, because browsers never send custom headers in it. `GET /health` is also exempt, because it serves probes, not Clients. The API checks this header before anything else, including authentication, unknown paths (404), unsupported methods (405) and the request content type (415): a missing or malformed value, or a version below the minimum, returns 400 with a `ContractVersionProblem` that names the minimum version. From 1.0.0 on, the minimum is the first version of the current major (`X.0.0`); while the contract is at 0.x, any valid version is accepted. Clients must ignore response fields they do not know, because new versions add fields.
 
@@ -13,9 +15,9 @@ info:
 
     After the version, the API checks authentication (401), then the origin of cookie requests (403), and only then unknown paths (404), unsupported methods (405) and the request content type (415).
 
-    Every ID is a UUIDv7 (RFC 9562), the primary key of every table: Tasks, Notebooks, Notes, and Devices. This holds for the IDs that the API generates and for the IDs that a Client generates for an upsert (`PUT`). The API rejects a UUID of any other version, such as a UUIDv4, with 400.
+    Every ID is a UUIDv7 (RFC 9562), the primary key of every table: Projects, Tasks, Notebooks, Notes, and Devices. This holds for the IDs that the API generates and for the IDs that a Client generates for an upsert (`PUT`). The API rejects a UUID of any other version, such as a UUIDv4, with 400.
 
-    Request bodies must use `Content-Type: application/json`. In a request body, `null` means "no value": it is accepted only in a field that can be empty, such as the `description` or the `parent_id` of a Task, and is rejected with 400 in any other field. To get a field's default in a `POST` or `PUT`, or to keep its value in a `PATCH`, omit the field. Unknown or read-only fields (`id`, `created_at`, `updated_at`, `deleted_at`) are rejected with 400, even when their value is `null`.
+    Request bodies must use `Content-Type: application/json`. In a request body, `null` means "no value": it is accepted only in a field that can be empty, such as the `description`, the `parent_id` or the `date` of a Task, and is rejected with 400 in any other field. To get a field's default in a `POST` or `PUT`, or to keep its value in a `PATCH`, omit the field. Unknown or read-only fields (`id`, `created_at`, `updated_at`, `deleted_at`) are rejected with 400, even when their value is `null`.
 
     Errors use RFC 9457 problem details (`application/problem+json`). A 400 means that the request is invalid by itself. A 422 means that the body is valid but refers to another resource in a way the API cannot accept, such as a Notebook that does not exist or a parent Task that would create a cycle; the API checks it last, after every 400 check and after it finds the target of the request, so a missing target still returns 404 and a deleted target on `PUT` still returns 409. An unknown path returns 404. An unsupported method on a known path returns 405 with an `Allow` header.
 servers:
@@ -25,8 +27,10 @@ security:
   - bearerAuth: []
   - cookieAuth: []
 tags:
+  - name: Projects
+    description: Projects that group Tasks. The Inbox always exists, has the fixed ID `00000000-0000-7000-8000-000000000001` in every deployment, is named `Inbox`, and cannot be renamed or deleted.
   - name: Tasks
-    description: Tasks with a title, description, status, and priority. A Task can have Subtasks, up to four levels deep. Every Task has its own status, and completing or reopening a Task does not change its parent or its Subtasks.
+    description: Tasks with a title, description, status, and priority. A Task can have Subtasks, up to four levels deep. Every Task has its own status, and completing or reopening a Task does not change its parent or its Subtasks. Every Task belongs to one Project, and a whole tree of Tasks always shares the Project of its top-level Task. A Task can have a Partial Date, past or future.
   - name: Notebooks
     description: Notebooks that group Notes, such as Diary or Plants.
   - name: Notes
@@ -58,6 +62,277 @@ paths:
           $ref: "#/components/responses/InternalServerError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /projects:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+    get:
+      tags: [Projects]
+      operationId: listProjects
+      summary: List Projects
+      description: Returns all Projects that are not deleted, the Inbox included, in no particular order. There are no filters and no pagination.
+      responses:
+        "200":
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          description: List of Projects. It always has at least the Inbox.
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 1
+                items:
+                  $ref: "#/components/schemas/Project"
+              example:
+                - id: 00000000-0000-7000-8000-000000000001
+                  name: Inbox
+                  created_at: "2026-11-28T00:00:00.000Z"
+                  updated_at: "2026-11-28T00:00:00.000Z"
+                - id: 0190f3a4-0000-7000-8000-0000000b0a7d
+                  name: House
+                  created_at: "2026-11-28T14:00:00.000Z"
+                  updated_at: "2026-11-28T14:00:00.000Z"
+        "400":
+          $ref: "#/components/responses/ContractVersionUnsupported"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [Projects]
+      operationId: createProject
+      summary: Create a Project
+      description: Creates a Project with a server-generated ID (UUIDv7).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectInput"
+            example:
+              name: House
+      responses:
+        "201":
+          description: Project created.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/ProjectNameTaken"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /projects/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Projects]
+      operationId: getProject
+      summary: Get a Project
+      responses:
+        "200":
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          description: The Project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/InvalidProjectId"
+        "404":
+          $ref: "#/components/responses/ProjectNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      tags: [Projects]
+      operationId: putProject
+      summary: Create or rename a Project
+      description: Upsert with a client-generated UUIDv7 ID. If the ID does not exist, creates the Project (201). If it exists, changes the name (200) and keeps `created_at`. If the ID belongs to a deleted Project, returns 409. With the Inbox ID, any name other than exactly `Inbox` returns 409 with the Inbox rename problem, checked before the name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectInput"
+            example:
+              name: Garden
+      responses:
+        "200":
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          description: Existing Project renamed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "201":
+          description: Project created with the given ID.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          description: The ID belongs to a deleted Project, another Project that is not deleted already has the requested name, or the request renames the Inbox. Deleted Projects are not restored.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                deleted:
+                  summary: Deleted Project
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: Project 0190f3a4-0000-7000-8000-0000000b0a7d was deleted.
+                nameTaken:
+                  summary: Name taken
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: A project named House already exists.
+                inboxRename:
+                  summary: Inbox renamed
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: The Inbox cannot be renamed.
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags: [Projects]
+      operationId: updateProject
+      summary: Rename a Project
+      description: Changes only the fields in the body; omitted fields stay as they are. `null` is rejected with 400. A body with no fields (`{}`) returns the Project unchanged. With the Inbox ID, any name other than exactly `Inbox` returns 409 with the Inbox rename problem, checked before the name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectChanges"
+            example:
+              name: Home
+      responses:
+        "200":
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          description: The Project after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ProjectNotFound"
+        "409":
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          description: Another Project that is not deleted already has the requested name, ignoring case, or the request renames the Inbox.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                nameTaken:
+                  summary: Name taken
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: A project named House already exists.
+                inboxRename:
+                  summary: Inbox renamed
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: The Inbox cannot be renamed.
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags: [Projects]
+      operationId: deleteProject
+      summary: Delete a Project
+      description: |-
+        Soft delete, even when the Project has Tasks. The Project then returns 404, disappears from the list, and frees its name for another Project. There is no restore. The Inbox cannot be deleted and returns 409.
+
+        The Project's Tasks do not change: they keep its `project_id` and stay reachable through `/tasks/{id}` and the unfiltered `GET /tasks`, but `GET /tasks?project=` with this Project returns 404.
+      responses:
+        "204":
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          description: Project deleted.
+        "400":
+          $ref: "#/components/responses/InvalidProjectId"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ProjectNotFound"
+        "409":
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          description: The ID belongs to the Inbox.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The Inbox cannot be deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
   /tasks:
     parameters:
       - $ref: "#/components/parameters/ContractVersion"
@@ -65,21 +340,81 @@ paths:
       tags: [Tasks]
       operationId: listTasks
       summary: List Tasks
-      description: Returns all Tasks that are not deleted, Subtasks included, ordered by `priority` ascending, then `created_at` descending, then `id` ascending. There are no filters and no pagination. The list is flat, and Clients build the tree from `parent_id`, and the Subtasks of one parent keep this order.
+      description: |-
+        Returns the Tasks that are not deleted, Subtasks included, in no particular order. There is no pagination. The list is flat, and Clients build the tree from `parent_id` and sort it.
+
+        Without filters, the list has every Task that is not deleted, also those of deleted Projects. Different filters combine with a logical AND, and repeated values of `status` combine with a logical OR; `project`, `from` and `to` accept one value each, and a repeated one returns 400, so `?project=00000000-0000-7000-8000-000000000001&to=2026-11-28&status=todo&status=doing` returns the Inbox Tasks that are not done and whose date starts on or before 2026-11-28.
+
+        Each Task matches on its own fields: a matching Subtask keeps its `parent_id` even when its parent does not match and is not in the list.
+      parameters:
+        - name: project
+          in: query
+          required: false
+          description: ID of a Project that is not deleted. Returns only the Tasks of that Project. An unknown or deleted Project returns 404.
+          schema:
+            $ref: "#/components/schemas/Uuidv7"
+          example: 00000000-0000-7000-8000-000000000001
+        - name: from
+          in: query
+          required: false
+          description: |-
+            Start of the date range: the start of this Partial Date's period, so `from=2026-12` starts at `2026-12-01T00:00`.
+
+            A Task matches when the period of its `date` overlaps the range, even partially, with the same rule as the Timeline of Notes: a Task on `2026-11` (all of November) matches a range from `2026-11-28` to `2026-11-28`. A Task without a date never matches `from` or `to`.
+          schema:
+            $ref: "#/components/schemas/PartialDateBound"
+          example: "2026-11-29"
+        - name: to
+          in: query
+          required: false
+          description: |-
+            End of the date range: the end of this Partial Date's period, so `to=2026` ends with the minute `2026-12-31T23:59`, and `from=2026-11-28&to=2026-11-28` covers that whole day. It must not end before `from` starts. The overlap rule of `from` applies.
+          schema:
+            $ref: "#/components/schemas/PartialDateBound"
+          example: "2026-11-28"
+        - name: status
+          in: query
+          required: false
+          description: Returns only the Tasks with one of these statuses. Repeat the parameter for more than one status, as in `status=todo&status=doing`.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            items:
+              $ref: "#/components/schemas/TaskStatus"
+          example: [todo, doing]
       responses:
         "200":
           headers:
             Contract-Version:
               $ref: "#/components/headers/ContractVersion"
-          description: List of Tasks, empty when there are none.
+          description: List of Tasks, empty when there are none or none match.
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: "#/components/schemas/Task"
+              examples:
+                subtaskWithUnmatchedParent:
+                  summary: A matching Subtask whose parent does not match
+                  description: "Response to `?from=2026-12-05&to=2026-12-05`: the Subtask matches, and its parent, dated `2026-12-20`, is not in the list."
+                  value:
+                    - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a91
+                      project_id: 0190f3a4-0000-7000-8000-0000000b0a7d
+                      parent_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+                      title: Buy paint
+                      description: null
+                      status: todo
+                      priority: 2
+                      date: "2026-12-05"
+                      created_at: "2026-11-28T14:05:00.000Z"
+                      updated_at: "2026-11-28T14:05:00.000Z"
         "400":
-          $ref: "#/components/responses/ContractVersionUnsupported"
+          $ref: "#/components/responses/InvalidTaskQuery"
+        "404":
+          $ref: "#/components/responses/ProjectNotFound"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -88,7 +423,7 @@ paths:
       tags: [Tasks]
       operationId: createTask
       summary: Create a Task
-      description: Creates a Task with a server-generated ID (UUIDv7). Omitted fields get their default values. With `parent_id`, the Task is created as a Subtask of that parent, and the rules of `parent_id` apply.
+      description: Creates a Task with a server-generated ID (UUIDv7). Omitted fields get their default values. With `parent_id`, the Task is created as a Subtask of that parent, and the rules of `parent_id` apply. Without `project_id`, a top-level Task goes to the Inbox and a Subtask goes to the Project of its parent.
       requestBody:
         required: true
         content:
@@ -96,9 +431,11 @@ paths:
             schema:
               $ref: "#/components/schemas/TaskInput"
             example:
-              title: Buy milk
-              description: 2 liters
+              title: Paint the fence
+              description: White paint
               priority: 1
+              project_id: 0190f3a4-0000-7000-8000-0000000b0a7d
+              date: "2026-12"
       responses:
         "201":
           description: Task created.
@@ -116,7 +453,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "422":
-          $ref: "#/components/responses/ParentRejected"
+          $ref: "#/components/responses/TaskReferenceRejected"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
         "401":
@@ -159,15 +496,28 @@ paths:
         If the ID does not exist, creates the Task (201). If it exists, replaces the whole Task (200): omitted fields return to their defaults, and `created_at` is kept. If the ID belongs to a deleted Task, returns 409.
 
         `parent_id` is replaced like the other fields, so a Subtask replaced without `parent_id` moves to the top level. A Task moves with all its Subtasks, and the rules of `parent_id` apply, also when the Task is created.
+
+        `project_id` and `date` are replaced too. Without `project_id`, a top-level Task returns to the Inbox with its whole tree, and a Subtask takes the Project of its parent. Without `date`, the date is cleared.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/TaskInput"
-            example:
-              title: Water the plants
-              status: doing
+            examples:
+              withoutDate:
+                summary: Replace, clearing the date
+                description: Without `date`, the Task loses its date. Without `project_id`, this top-level Task returns to the Inbox.
+                value:
+                  title: Water the plants
+                  status: doing
+              withProjectAndDate:
+                summary: Replace, keeping the Project and the date
+                value:
+                  title: Water the plants
+                  status: doing
+                  project_id: 0190f3a4-0000-7000-8000-0000000b0a7d
+                  date: "2026-11-28T08"
       responses:
         "200":
           headers:
@@ -208,7 +558,7 @@ paths:
                 status: 409
                 detail: Task 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90 was deleted.
         "422":
-          $ref: "#/components/responses/ParentRejected"
+          $ref: "#/components/responses/TaskReferenceRejected"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
         "401":
@@ -220,19 +570,30 @@ paths:
       operationId: updateTask
       summary: Update part of a Task
       description: |-
-        Changes only the fields in the body; omitted fields stay as they are. `description: null` clears the description, and `parent_id: null` moves the Task to the top level. `null` in any other field is rejected with 400.
+        Changes only the fields in the body; omitted fields stay as they are. `description: null` clears the description, `date: null` clears the date, and `parent_id: null` moves the Task to the top level. `null` in any other field is rejected with 400.
 
-        Changing `parent_id` moves the Task, with all its Subtasks, under another parent, and the rules of `parent_id` apply. Moving is choosing a parent, never a position: among its new siblings, the Task follows the order of `GET /tasks`. Changing `status` does not change the parent or the Subtasks.
+        Changing `parent_id` moves the Task, with all its Subtasks, under another parent and into the Project of that parent, and the rules of `parent_id` apply. Moving is choosing a parent, never a position: Clients sort siblings. Changing `project_id` of a top-level Task moves all its Subtasks to that Project, and the rules of `project_id` apply. Changing `status` or `date` does not change the parent or the Subtasks.
 
-        Any field present updates `updated_at` of this Task, even if the value does not change. The old parent, the new parent, and the moved Subtasks keep their `updated_at`. A body with no fields (`{}`) returns the Task unchanged.
+        Any field present updates `updated_at` of this Task, even if the value does not change. The old parent, the new parent, and the Subtasks moved with it, to another parent or another Project, keep their `updated_at`. A body with no fields (`{}`) returns the Task unchanged.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/TaskChanges"
-            example:
-              status: done
+            examples:
+              complete:
+                summary: Complete the Task
+                value:
+                  status: done
+              clearDate:
+                summary: Clear the date
+                value:
+                  date: null
+              moveToProject:
+                summary: Move a top-level Task, with its Subtasks, to another Project
+                value:
+                  project_id: 0190f3a4-0000-7000-8000-0000000b0a7d
       responses:
         "200":
           headers:
@@ -250,7 +611,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
-          $ref: "#/components/responses/ParentRejected"
+          $ref: "#/components/responses/TaskReferenceRejected"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
         "401":
@@ -285,7 +646,7 @@ paths:
       tags: [Notebooks]
       operationId: listNotebooks
       summary: List Notebooks
-      description: Returns all Notebooks that are not deleted, in creation order (`created_at` ascending, then `id` ascending). There are no filters and no pagination.
+      description: Returns all Notebooks that are not deleted, in no particular order. There are no filters and no pagination.
       responses:
         "200":
           headers:
@@ -825,7 +1186,7 @@ paths:
       tags: [Devices]
       operationId: listDevices
       summary: List logged-in Devices
-      description: Returns all Devices with access, in login order. The calling Device has `current` set to true. Tokens never appear.
+      description: Returns all Devices with access, in no particular order. The calling Device has `current` set to true. Tokens never appear.
       responses:
         "200":
           headers:
@@ -941,6 +1302,14 @@ components:
       schema:
         $ref: "#/components/schemas/Uuidv7"
       example: 0190f3a3-1111-7000-8000-0000000de71c
+    ProjectId:
+      name: id
+      in: path
+      required: true
+      description: ID of the Project. For `PUT`, the Client generates it, and it must be a UUIDv7.
+      schema:
+        $ref: "#/components/schemas/Uuidv7"
+      example: 0190f3a4-0000-7000-8000-0000000b0a7d
     TaskId:
       name: id
       in: path
@@ -1013,10 +1382,13 @@ components:
       description: Any status can change to any other status.
     Task:
       type: object
-      required: [id, parent_id, title, description, status, priority, created_at, updated_at]
+      required: [id, project_id, parent_id, title, description, status, priority, date, created_at, updated_at]
       properties:
         id:
           $ref: "#/components/schemas/Uuidv7"
+        project_id:
+          $ref: "#/components/schemas/Uuidv7"
+          description: The Project of the Task, always the same as the Project of its top-level Task. Can point to a deleted Project because deleting a Project preserves its Tasks.
         parent_id:
           anyOf:
             - $ref: "#/components/schemas/Uuidv7"
@@ -1036,6 +1408,11 @@ components:
           minimum: 1
           maximum: 5
           description: 1 is the highest priority.
+        date:
+          anyOf:
+            - $ref: "#/components/schemas/TaskDate"
+            - type: "null"
+          description: The Partial Date of the Task, or `null` when it has none.
         created_at:
           type: string
           format: date-time
@@ -1044,11 +1421,13 @@ components:
           format: date-time
       example:
         id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+        project_id: 00000000-0000-7000-8000-000000000001
         parent_id: null
         title: Buy milk
         description: 2 liters
         status: todo
         priority: 1
+        date: "2026-11-28"
         created_at: "2026-11-22T14:00:00.000Z"
         updated_at: "2026-11-22T14:00:00.000Z"
     ParentTaskReference:
@@ -1062,7 +1441,9 @@ components:
         2. The parent is the Task itself or one of its Subtasks, at any depth. A `PUT` that creates a Task with its own ID as `parent_id` falls here.
         3. The tree would pass four levels, counting a top-level Task as level 1: the level of the parent plus the height of the Task with its Subtasks must not pass 4.
 
-        The API keeps these rules true under concurrent requests: writes that change the tree take effect as if they ran one after another, so two moves that are each valid alone cannot together create a cycle or pass four levels, and a Task cannot be created under a parent that is being deleted.
+        A Task and its Subtasks take the Project of the new parent. See `ProjectReference` for the checks that follow these.
+
+        The API keeps these rules true under concurrent requests: writes that change the tree or its Project take effect as if they ran one after another, so two moves that are each valid alone cannot together create a cycle, pass four levels, or split a tree across Projects, and a Task cannot be created under a parent that is being deleted.
     TaskInput:
       type: object
       description: Body for create or replace. Omitted fields get their default value.
@@ -1090,6 +1471,15 @@ components:
         parent_id:
           $ref: "#/components/schemas/ParentTaskReference"
           default: null
+        project_id:
+          $ref: "#/components/schemas/ProjectReference"
+          description: The Project of the Task. When omitted, a top-level Task goes to the Inbox, which moves its whole tree, and a Subtask takes the Project of its parent. The rules of `ProjectReference` apply.
+        date:
+          anyOf:
+            - $ref: "#/components/schemas/TaskDate"
+            - type: "null"
+          default: null
+          description: The Partial Date of the Task. `null`, or omitting the field, leaves the Task without a date.
     TaskChanges:
       type: object
       description: Fields to change. Omitted fields stay as they are.
@@ -1113,6 +1503,30 @@ components:
         parent_id:
           $ref: "#/components/schemas/ParentTaskReference"
           description: The new parent. `null` moves the Task to the top level. The rules of `ParentTaskReference` apply.
+        project_id:
+          $ref: "#/components/schemas/ProjectReference"
+          description: The new Project. The rules of `ProjectReference` apply.
+        date:
+          anyOf:
+            - $ref: "#/components/schemas/TaskDate"
+            - type: "null"
+          description: The new Partial Date. `null` clears the date.
+    ProjectReference:
+      $ref: "#/components/schemas/Uuidv7"
+      description: |-
+        ID of a Project that is not deleted. The Inbox has the fixed ID `00000000-0000-7000-8000-000000000001`. A whole tree of Tasks always shares one Project, so changing the Project of a top-level Task moves all its Subtasks with it, in one atomic step. A Subtask cannot change Project on its own: to move it, set `parent_id` to `null` or to a parent that is already in the target Project. A `PATCH` without `project_id` keeps the Task in its Project, or moves it to the Project of its new parent when `parent_id` changes.
+
+        After the checks of `ParentTaskReference`, the API rejects the Project with 422 and a single error at `/project_id`, checking in this order:
+
+        1. The Project does not exist or was deleted, even if the Task is already in it. To edit a Task of a deleted Project with `PUT`, move it to a Project that is not deleted; omitting `project_id` moves only a top-level Task, to the Inbox.
+        2. The Task has a parent, after the change, and the Project is not the Project of that parent.
+
+        Only an explicit `project_id` is checked. A Subtask created or moved under a parent whose Project was deleted takes that Project.
+    TaskDate:
+      type: string
+      description: A Partial Date in the canonical format of `PartialDate`, from `YYYY` to `YYYY-MM-DDTHH:MM`. The date must exist in the calendar, and the year ranges from `0001` to `9999`. Unlike a Note, it may be in the past or in the future.
+      pattern: ^\d{4}(-\d{2}(-\d{2}(T\d{2}(:\d{2})?)?)?)?$
+      examples: ["2026", "2026-12", "2026-12-05", "2026-12-05T09", "2026-12-05T09:30"]
     PartialDate:
       type: string
       description: |-
@@ -1131,6 +1545,46 @@ components:
       minLength: 1
       maxLength: 10000
       description: Raw Markdown, without a title. Leading and trailing whitespace is trimmed, and the limit applies after trimming. An empty or whitespace-only value is rejected.
+    ProjectName:
+      type: string
+      minLength: 1
+      maxLength: 30
+      description: Leading and trailing whitespace is trimmed, and the limit applies after trimming. An empty or whitespace-only value is rejected. Unique among Projects that are not deleted, ignoring case. The Inbox is never deleted, so no other Project can be named `Inbox`.
+    Project:
+      type: object
+      required: [id, name, created_at, updated_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuidv7"
+          description: The Inbox has the fixed ID `00000000-0000-7000-8000-000000000001`.
+        name:
+          $ref: "#/components/schemas/ProjectName"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      example:
+        id: 0190f3a4-0000-7000-8000-0000000b0a7d
+        name: House
+        created_at: "2026-11-28T14:00:00.000Z"
+        updated_at: "2026-11-28T14:00:00.000Z"
+    ProjectInput:
+      type: object
+      description: Body for create or replace.
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/ProjectName"
+    ProjectChanges:
+      type: object
+      description: Fields to change. Omitted fields stay as they are.
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/ProjectName"
     NotebookName:
       type: string
       minLength: 1
@@ -1387,6 +1841,16 @@ components:
                     detail: "Too small: expected string to have >=1 characters"
                   - pointer: "#/color"
                     detail: Unknown or read-only field.
+            invalidDate:
+              summary: Date not canonical or not in the calendar
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The request body is invalid.
+                errors:
+                  - pointer: "#/date"
+                    detail: Must be a Partial Date that exists, such as 2026-12-05.
             malformedJson:
               summary: Malformed JSON
               value:
@@ -1394,11 +1858,11 @@ components:
                 title: Bad Request
                 status: 400
                 detail: The request body must be valid JSON.
-    ParentRejected:
+    TaskReferenceRejected:
       headers:
         Contract-Version:
           $ref: "#/components/headers/ContractVersion"
-      description: The `parent_id` does not exist or was deleted, would create a cycle, or would pass four levels. See `ParentTaskReference`.
+      description: The `parent_id` does not exist or was deleted, would create a cycle, or would pass four levels; or the `project_id` does not exist, was deleted, or is not the Project of the parent. See `ParentTaskReference` and `ProjectReference`.
       content:
         application/problem+json:
           schema:
@@ -1434,6 +1898,26 @@ components:
                 errors:
                   - pointer: "#/parent_id"
                     detail: Tasks nest up to four levels deep.
+            missingProject:
+              summary: Project does not exist or was deleted
+              value:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: The Project cannot be used.
+                errors:
+                  - pointer: "#/project_id"
+                    detail: Project 0190f3a4-0000-7000-8000-0000000b0a7d does not exist or was deleted.
+            projectConflictsWithParent:
+              summary: Project is not the Project of the parent
+              value:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: The Project cannot be used.
+                errors:
+                  - pointer: "#/project_id"
+                    detail: A Subtask must be in the Project of its parent, 00000000-0000-7000-8000-000000000001.
     NotebookRejected:
       headers:
         Contract-Version:
@@ -1565,6 +2049,100 @@ components:
                 title: Bad Request
                 status: 400
                 detail: The cursor belongs to a page with different q, from or to.
+    InvalidTaskQuery:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The `project` parameter is not a UUIDv7; `from` or `to` is not in the canonical format or does not exist in the calendar; `from` starts after the end of `to`; `project`, `from` or `to` is repeated; a `status` is not a Task status; or the `Contract-Version` header is rejected.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          examples:
+            invalidProject:
+              summary: Invalid Project
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The project query parameter must be a Project UUIDv7.
+            invalidDateBound:
+              summary: Date bound not canonical or not in the calendar
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The to query parameter must be a Partial Date that exists, such as 2026-11-28.
+            invertedDateRange:
+              summary: Range starts after it ends
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The from query parameter must not start after the end of to.
+            invalidStatus:
+              summary: Unknown status
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The status query parameter must be todo, doing or done.
+    InvalidProjectId:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The path ID is not a UUIDv7, or the `Contract-Version` header is rejected.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: Project ID must be a UUIDv7.
+    ProjectNotFound:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The Project does not exist or was deleted.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            unknown:
+              summary: Unknown Project
+              value:
+                type: about:blank
+                title: Not Found
+                status: 404
+                detail: Project 0190f3a4-0000-7000-8000-0000000b0a7d does not exist.
+            deleted:
+              summary: Deleted Project
+              value:
+                type: about:blank
+                title: Not Found
+                status: 404
+                detail: Project 0190f3a4-0000-7000-8000-0000000b0a7d was deleted.
+    ProjectNameTaken:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: Another Project that is not deleted already has this name, ignoring case. The Inbox always holds the name `Inbox`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Conflict
+            status: 409
+            detail: A project named House already exists.
     InvalidNotebookId:
       headers:
         Contract-Version:
