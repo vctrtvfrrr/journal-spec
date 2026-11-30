@@ -61,3 +61,7 @@ _Avoid_: Weather Timeline, location history, Timeline
 **Stay**:
 A stretch of the City Timeline in one city, from a full hour until the next Stay starts. Two consecutive Stays never share a city.
 _Avoid_: Segment, city change, trip
+
+**Day**:
+The hours from one local midnight to the next as the owner lived them. The local date of an hour is read in the time zone of its city; an hour without a city uses the city where the owner is now, or UTC when there is none. A Day starts at the first hour whose local date is that date or later, and ends where the next Day starts, so every hour belongs to exactly one Day. A Day of travel gains or loses the hours of the time zone difference: longer after a move west, shorter after a move east.
+_Avoid_: Calendar day, UTC day

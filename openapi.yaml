@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Journal API
-  version: 0.9.0
+  version: 0.10.0
   description: |-
     API for the Projects, Tasks, Notebooks, Notes, and Weather of a single owner.
 
@@ -1478,7 +1478,7 @@ paths:
       - name: date
         in: path
         required: true
-        description: A calendar date as `YYYY-MM-DD`, or `today`. `today` is the local date of the current instant in the time zone of the city of the current hour, or in UTC when the current hour has no city.
+        description: A calendar date as `YYYY-MM-DD`, or `today`. `today` is the day that contains the current hour.
         schema:
           type: string
           pattern: ^(\d{4}-\d{2}-\d{2}|today)$
@@ -1492,7 +1492,9 @@ paths:
       operationId: getWeatherDay
       summary: Get the weather of one day
       description: |-
-        Returns the weather of every hour of one day. The day runs from local midnight to the next local midnight in the time zone of the Stay that covers that first midnight, or in UTC when no Stay covers it. A day with a daylight saving change has its real 23 or 25 hours, so no hour is lost or repeated.
+        Returns the weather of every hour of one day. The local date of an hour is the date of its start in the time zone of the city of that hour. An hour without a city uses the time zone of the city of the current hour, or UTC when the current hour has no city either. A day starts at the first hour whose local date is the requested date or later, and it ends where the next day starts, so every hour belongs to exactly one day.
+
+        A day usually has 24 hours. A day with a daylight saving change has its real 23 or 25 hours. A day that ends after a move to another time zone gains or loses the hours of the difference: a move west makes it longer, and a move east makes it shorter. A day is empty only when a move skips a whole date.
 
         Each hour is an absolute instant with its own city, so a day that crosses time zones stays unambiguous: a Client labels an hour in another time zone with that city's offset. The API decides the status of each hour:
 
@@ -2073,27 +2075,25 @@ components:
         date:
           type: string
           format: date
-          description: The local date of the day. For `today`, the date it resolved to.
+          description: The date of the day. For `today`, the date it resolved to.
         time_zone:
           type: string
-          description: IANA time zone that sets the bounds of the day, from the city at its first midnight, or `UTC` when that midnight has no city.
+          description: IANA time zone of the hour at `start`, which sets where the day starts. See `getWeatherDay`.
         start:
           type: string
           format: date-time
-          description: Local midnight that starts the day.
+          description: Start of the first hour of the day, or the same instant as `end` when the day is empty.
         end:
           type: string
           format: date-time
-          description: Local midnight that ends the day, not included.
+          description: End of the last hour of the day, not included. It is the `start` of the next day.
         current_hour:
           type: [string, "null"]
           format: date-time
           description: Start of the hour in progress when the day contains it, or `null`.
         hours:
           type: array
-          minItems: 23
-          maxItems: 25
-          description: Every hour of the day, ordered by `start`.
+          description: Every hour of the day, ordered by `start`. See `getWeatherDay` for how many hours a day has.
           items:
             $ref: "#/components/schemas/WeatherHour"
     WeatherHour:
