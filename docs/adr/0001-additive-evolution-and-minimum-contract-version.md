@@ -10,8 +10,12 @@ Published Clients (Android, TUI, PWA) keep running old versions for an indefinit
 
 ## Consequences
 
-- Every request and every response carries the `Contract-Version` header. In the request, it is the contract version the Client was generated from; in the response, it is the API's version. In the request it is required from the start, because no Client was published before this decision.
-- The version check comes before any other check, including authentication, 404, 405, and 415. This way an old Client with a revoked token sees "update" and not "log in". The exception is the CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`): the browser never sends custom headers in it, and checking it would block every request from a web Client.
+- Every response carries `Contract-Version` with the version that the API implements. A Client sends the version of the contract that generated it.
+- The API checks the request version before authentication, 404, 405, and 415. This order tells an old Client with a revoked token to update before it logs in.
+- Three types of request can omit `Contract-Version`.
+  - Browsers send CORS preflights (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) without custom headers.
+  - `GET /health` serves probes.
+  - `GET /calendar/connection/callback` handles browser navigation back from Google. A single-use `state` and a transient cookie protect the callback.
 - A Client below the minimum, or with the header missing or malformed, receives 400 with the `ContractVersionProblem` problem: fixed `type` `tag:journal,2026:contract-version-unsupported` and the `minimum_version` extension. All other problems stay `about:blank`. We do not use 426: RFC 9110 reserves that status for protocol switching and requires the `Upgrade` header.
 - A Client newer than the API is accepted. For this reason the API deploys before the Clients.
 - Clients must ignore unknown fields in responses (tolerant reader). Without this, adding a response field would be a breaking change.

@@ -6,7 +6,7 @@ House rules for `openapi.yaml`, on top of Redocly's `recommended-strict` ruleset
 
 **G-01: Errors are problem details.** Every 4xx and 5xx response uses `application/problem+json` with the `Problem`, `ValidationProblem` or `ContractVersionProblem` schema, alone or combined with `anyOf`. Use `anyOf`, not `oneOf`: a `ValidationProblem` is also a valid `Problem`, so `oneOf` rejects it.
 
-**G-02: Secured operations declare 401.** Every operation that requires a token declares a 401 response. Login and `GET /health` (`security: []`) are the exceptions.
+**G-02: Secured operations declare 401.** Every operation that requires a token declares a 401 response. Login, `GET /health`, and `GET /calendar/connection/callback` use `security: []`.
 
 **G-03: Every operation declares 500.**
 
@@ -30,7 +30,7 @@ See [ADR 0001](docs/adr/0001-additive-evolution-and-minimum-contract-version.md)
 
 **G-07: Every response carries `Contract-Version`.** Every response references `#/components/headers/ContractVersion`, including errors.
 
-**G-08: Every operation accepts `Contract-Version`.** Every operation references `#/components/parameters/ContractVersion`, and its 400 response can be a `ContractVersionProblem`. An operation with `x-contract-version-exempt: true` is the exception: `GET /health` serves probes, which send no `Contract-Version`.
+**G-08: Every operation accepts `Contract-Version`.** Every operation references `#/components/parameters/ContractVersion`, and its 400 response can be a `ContractVersionProblem`. Two operations set `x-contract-version-exempt: true`. `GET /health` serves probes. `GET /calendar/connection/callback` handles browser navigation back from Google.
 
 ## Naming
 

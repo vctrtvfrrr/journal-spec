@@ -1926,6 +1926,8 @@ paths:
       description: |-
         Changes the selected fields in Google Calendar and returns the confirmed Event. A recurring Event requires `scope`. Use `scope=occurrence` with the original `occurrence_start` and the Occurrence version. Use `scope=series` with the master ID and `series.version`.
 
+        If `scope=series`, the response describes the series master. It contains the master period and series version and permissions, with `occurrence_start` set to `null`. The response does not identify a recurring detail URL. To fetch a recurring Event with GET, use the master ID and the original start of an existing Occurrence.
+
         A series edit accepts only `title`, `description`, and `location`. A `period` with `scope=series` returns 400. Omitting a text field keeps its current value. Sending `null` for `description` or `location` clears it.
 
         A period change requires the full `period`, and its `end` must be strictly after its `start`. A one-time Event or an individual Occurrence can switch between all-day and timed. The original `occurrence_start` of a changed Occurrence stays the same.
@@ -2143,7 +2145,7 @@ components:
           type: boolean
         has_local_snapshot:
           type: boolean
-          description: True when at least one imported Calendar is available or the complete list confirmed there were no eligible Calendars.
+          description: True if the Agenda can show at least one imported Calendar, or the complete Calendar list contains no eligible Calendars.
         last_synced_at:
           type: [string, "null"]
           format: date-time
@@ -2275,18 +2277,19 @@ components:
           description: Opaque version of the series. Clients send it unchanged for a series edit or deletion.
         can_edit:
           type: boolean
-          description: Whether the Client can change the series text fields. False for invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
+          description: Whether the Client can change the series text fields. False for a revoked Connection, invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
         can_delete:
           type: boolean
-          description: Whether the Client can delete the series. False for invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
+          description: Whether the Client can delete the series. False for a revoked Connection, invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
     CalendarEvent:
       type: object
+      description: Details of a one-time Event, an Occurrence, or the series master returned by PATCH with `scope=series`. The master response does not identify a recurring detail URL. A recurring detail URL requires the master ID and the original start of an existing Occurrence.
       required: [event_id, occurrence_start, calendar_id, title, description, location, period, html_link, version, can_edit, can_delete, series]
       properties:
         event_id:
           $ref: "#/components/schemas/Uuidv7"
         occurrence_start:
-          description: Original start of this Occurrence, or null for a one-time Event.
+          description: Original start of this Occurrence. Null for a one-time Event or a series master.
           anyOf:
             - $ref: "#/components/schemas/OccurrenceStart"
             - type: "null"
@@ -2300,20 +2303,20 @@ components:
           type: [string, "null"]
         period:
           $ref: "#/components/schemas/CalendarPeriod"
-          description: Effective period of the Event or Occurrence.
+          description: Effective period of the one-time Event or Occurrence. The series master uses its own period.
         html_link:
           type: [string, "null"]
           format: uri
           description: Link to open the Event in Google Calendar, if available.
         version:
           type: string
-          description: Opaque version of the one-time Event or this Occurrence. Clients send it unchanged when editing or deleting.
+          description: Opaque version of the one-time Event, Occurrence, or series master. Clients send it unchanged to edit or delete the same scope.
         can_edit:
           type: boolean
-          description: Whether the Client can edit the one-time Event or this Occurrence. False for invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
+          description: Whether the Client can edit the scope that this response describes. False for a revoked Connection, invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
         can_delete:
           type: boolean
-          description: Whether the Client can delete the one-time Event or this Occurrence. False for invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
+          description: Whether the Client can delete the scope that this response describes. False for a revoked Connection, invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
         series:
           description: Series details for a recurring Event. Null for a one-time Event.
           anyOf:
