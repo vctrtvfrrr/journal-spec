@@ -32,9 +32,9 @@ _Avoid_: Entry, post
 A local wall-clock moment known only to a given precision: year, month, day, hour, or minute. It covers the whole period of its precision, so `2025-05` is all of May 2025, and it matches a date range when its period overlaps the range.
 _Avoid_: Fuzzy date, approximate date
 
-**Timeline**:
+**Notes Timeline**:
 The Notes of one Notebook, ordered newest first by the start of their Partial Date.
-_Avoid_: Feed, history
+_Avoid_: Timeline, feed, history
 
 **Client**:
 An app that uses the API on behalf of the owner, such as the Android app or the web app.
@@ -43,3 +43,21 @@ _Avoid_: Consumer, frontend
 **Device**:
 One login of a Client by the owner with the master password, identified by its own token. Not the physical hardware: two Clients on one phone, or a second login from the same Client, are separate Devices.
 _Avoid_: Session
+
+### Weather
+
+**Forecast**:
+The predicted weather for one hour in a city, as the latest model run states it.
+_Avoid_: Prediction, estimate
+
+**Observed Weather**:
+The weather that actually happened in one hour in a city, according to consolidated past data. It replaces the Forecast of that hour once available, even when the values match.
+_Avoid_: Historical estimate, actual weather, archive
+
+**City Timeline**:
+The sequence of Stays that tells in which city the owner was at each hour. Hours before the first Stay have no city.
+_Avoid_: Weather Timeline, location history, Timeline
+
+**Stay**:
+A stretch of the City Timeline in one city, from a full hour until the next Stay starts. Two consecutive Stays never share a city.
+_Avoid_: Segment, city change, trip
