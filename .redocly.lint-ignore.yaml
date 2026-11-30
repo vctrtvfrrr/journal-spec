@@ -1,4 +1,9 @@
-# GET /health has no 4xx: it takes no input, token or Contract-Version.
 openapi.yaml:
+  operation-2xx-response:
+    # The browser follows a 303 to see the OAuth outcome.
+    - '#/paths/~1calendar~1connection~1callback/get/responses'
   operation-4xx-response:
+    # GET /health takes no input, token or Contract-Version.
     - '#/paths/~1health/get/responses'
+    # Invalid or denied OAuth callbacks redirect to the settings page.
+    - '#/paths/~1calendar~1connection~1callback/get/responses'

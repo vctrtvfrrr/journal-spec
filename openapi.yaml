@@ -3,19 +3,19 @@ info:
   title: Journal API
   version: 0.10.0
   description: |-
-    API for the Projects, Tasks, Notebooks, Notes, and Weather of a single owner.
+    API for the Projects, Tasks, Notebooks, Notes, Weather, and Agenda of a single owner.
 
-    Collections are returned in no particular order, and Clients sort them locally. The Notes Timeline is the exception, because its pagination depends on its order. The Stays of the City Timeline and the hours of a weather day are returned in time order.
+    Collections are returned in no particular order, and Clients sort them locally unless the operation specifies an order. The Notes Timeline uses a fixed order for its pagination. The Stays of the City Timeline and the hours of a weather day are returned in time order.
 
-    Every request must send `Contract-Version` with the version of this contract that the Client was built with, and every response carries the version the API implements. A CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) is exempt, because browsers never send custom headers in it. `GET /health` is also exempt, because it serves probes, not Clients. The API checks this header before anything else, including authentication, unknown paths (404), unsupported methods (405) and the request content type (415): a missing or malformed value, or a version below the minimum, returns 400 with a `ContractVersionProblem` that names the minimum version. From 1.0.0 on, the minimum is the first version of the current major (`X.0.0`); while the contract is at 0.x, any valid version is accepted. Clients must ignore response fields they do not know, because new versions add fields.
+    Every request must send `Contract-Version` with the version of this contract that the Client was built with, and every response carries the version the API implements. A CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) is exempt, because browsers never send custom headers in it. `GET /health` is exempt because it serves probes. `GET /calendar/connection/callback` is the second operation that needs neither a Device token nor `Contract-Version`. It handles the browser navigation back from Google, protected by a single-use `state` and a transient cookie. The API checks this header before anything else, including authentication, unknown paths (404), unsupported methods (405) and the request content type (415): a missing or malformed value, or a version below the minimum, returns 400 with a `ContractVersionProblem` that names the minimum version. From 1.0.0 on, the minimum is the first version of the current major (`X.0.0`); while the contract is at 0.x, any valid version is accepted. Clients must ignore response fields they do not know, because new versions add fields.
 
-    Every endpoint except login (`POST /devices`) and `GET /health` requires the token of a Device. Logging in with the master password creates a Device with its own token, delivered in one of two ways. Native Clients get the token in the response body and send it as `Authorization: Bearer <token>`. Browser Clients log in with `token_delivery: cookie`, and the browser then sends the token in the `__Host-journal_token` cookie, which is `HttpOnly`, so JavaScript never sees it. A request with an `Authorization` header is authenticated by that header, and the cookie is ignored. Tokens do not expire; a token stops working only when its Device is revoked with `DELETE /devices/{id}` or `DELETE /devices/current`. A missing, unknown or revoked token returns 401 with a `WWW-Authenticate` header, also on unknown paths.
+    Every endpoint except login (`POST /devices`), `GET /health`, and `GET /calendar/connection/callback` requires the token of a Device. Logging in with the master password creates a Device with its own token, delivered in one of two ways. Native Clients get the token in the response body and send it as `Authorization: Bearer <token>`. Browser Clients log in with `token_delivery: cookie`, and the browser then sends the token in the `__Host-journal_token` cookie, which is `HttpOnly`, so JavaScript never sees it. A request with an `Authorization` header is authenticated by that header, and the cookie is ignored. Tokens do not expire; a token stops working only when its Device is revoked with `DELETE /devices/{id}` or `DELETE /devices/current`. A missing, unknown or revoked token returns 401 with a `WWW-Authenticate` header, also on unknown paths.
 
     A request authenticated by the cookie that uses POST, PUT, PATCH or DELETE, and a login with `token_delivery: cookie`, must come from a trusted origin: `Sec-Fetch-Site` must be `same-origin`, or `same-site` with an `Origin` on the API's list of trusted origins. That list is deployment configuration, and it also decides which origins get CORS responses with credentials. Otherwise, also when `Sec-Fetch-Site` is missing, the API returns 403. Requests with a Bearer token skip this check. The cookie works only when the web Client and the API share a registrable domain: the same host, or sibling subdomains.
 
     After the version, the API checks authentication (401), then the origin of cookie requests (403), and only then unknown paths (404), unsupported methods (405) and the request content type (415).
 
-    Every ID is a UUIDv7 (RFC 9562), the primary key of every table: Projects, Tasks, Notebooks, Notes, Devices, and weather cities. This holds for the IDs that the API generates and for the IDs that a Client generates for an upsert (`PUT`). The API rejects a UUID of any other version, such as a UUIDv4, with 400.
+    Every ID is a UUIDv7 (RFC 9562), the primary key of every table: Projects, Tasks, Notebooks, Notes, Devices, weather cities, Google Connections, Calendars, and Events. This holds for the IDs that the API generates and for the IDs that a Client generates for an upsert (`PUT`). The API rejects a UUID of any other version, such as a UUIDv4, with 400.
 
     Request bodies must use `Content-Type: application/json`. In a request body, `null` means "no value": it is accepted only in a field that can be empty, such as the `description`, the `parent_id` or the `date` of a Task, and is rejected with 400 in any other field. To get a field's default in a `POST` or `PUT`, or to keep its value in a `PATCH`, omit the field. Unknown or read-only fields (`id`, `created_at`, `updated_at`, `deleted_at`) are rejected with 400, even when their value is `null`.
 
@@ -39,6 +39,8 @@ tags:
     description: Devices logged in with the master password. Each login creates a Device with its own token.
   - name: Weather
     description: Hourly weather for the city where the owner is, kept as a record of the weather in every city of the City Timeline. The owner chooses the city by hand; the API fetches the weather from Open-Meteo every hour, also while every Client is closed. Every instant is in UTC.
+  - name: Agenda
+    description: Events of the Calendars selected in the Google Calendar of the connected Google account. The API keeps a local copy, synchronized every five minutes and on request, and serves reads from it. Writes go to Google first and reach the copy once Google confirms them.
   - name: Health
     description: Whether the API can serve requests, for container and uptime probes.
 paths:
@@ -1518,6 +1520,161 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /calendar/connection:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+    get:
+      tags: [Agenda]
+      operationId: getCalendarConnection
+      summary: Get the Google Connection state
+      description: A revoked connection keeps its last local snapshot available to reads. Clients can use the state to show progress or offer reconnection.
+      responses:
+        "200":
+          description: The Google Connection state.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarConnection"
+        "400":
+          $ref: "#/components/responses/ContractVersionUnsupported"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags: [Agenda]
+      operationId: deleteCalendarConnection
+      summary: Disconnect Google Calendar
+      description: Removes the Google Connection, its credentials and its local copy, and invalidates pending authorizations. The API attempts to revoke access at Google. The local disconnection succeeds even if remote revocation fails.
+      responses:
+        "204":
+          description: Google Calendar is disconnected and the local copy is gone.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+        "400":
+          $ref: "#/components/responses/ContractVersionUnsupported"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /calendar/connection/authorization:
+    post:
+      tags: [Agenda]
+      operationId: authorizeCalendarConnection
+      summary: Start Google Calendar authorization
+      description: Starts the browser authorization flow. The browser stores a transient cookie, then navigates to the returned URL. This attempt expires in ten minutes and replaces any pending attempt.
+      parameters:
+        - $ref: "#/components/parameters/ContractVersion"
+      responses:
+        "200":
+          description: The URL and a transient cookie that binds the callback to the browser.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+            Set-Cookie:
+              $ref: "#/components/headers/SetGoogleOAuthCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarAuthorization"
+        "400":
+          $ref: "#/components/responses/ContractVersionUnsupported"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/CalendarNotConfigured"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /calendar/connection/callback:
+    get:
+      tags: [Agenda]
+      operationId: completeCalendarConnection
+      summary: Complete Google Calendar authorization
+      description: |-
+        Handles the browser navigation back from Google. A single-use `state` and a transient cookie bind the callback to a valid authorization attempt. The API redirects to the fixed path `/agenda/settings` with `google=connected`, `denied`, `failed`, or `account_mismatch`. The request cannot supply a redirect destination.
+
+        Successful reconnection of the same account keeps the existing local copy. To switch accounts, disconnect the existing account first.
+      security: []
+      x-contract-version-exempt: true
+      parameters:
+        - name: code
+          in: query
+          description: Authorization code returned by Google after consent.
+          schema:
+            type: string
+        - name: state
+          in: query
+          description: Single-use state returned by Google.
+          schema:
+            type: string
+        - name: error
+          in: query
+          description: Authorization error returned by Google.
+          schema:
+            type: string
+      responses:
+        "303":
+          description: The browser must navigate to the Agenda settings to see the result.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+            Location:
+              description: Fixed settings path with the authorization outcome.
+              required: true
+              schema:
+                type: string
+                enum:
+                  - /agenda/settings?google=connected
+                  - /agenda/settings?google=denied
+                  - /agenda/settings?google=failed
+                  - /agenda/settings?google=account_mismatch
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /calendar/sync:
+    post:
+      tags: [Agenda]
+      operationId: syncCalendars
+      summary: Request a Calendar synchronization
+      description: The API returns immediately with the Google Connection state. It returns 202 when it accepts a new run or the Client joins one in progress. It returns 200 when a run was accepted less than 30 seconds ago and no run is in progress. In that case, no new run starts.
+      parameters:
+        - $ref: "#/components/parameters/ContractVersion"
+      responses:
+        "200":
+          description: The Google Connection state during the 30-second wait between on-demand runs.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarConnection"
+        "202":
+          description: The Google Connection state after a run was accepted or joined.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarConnection"
+        "400":
+          $ref: "#/components/responses/ContractVersionUnsupported"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/CalendarConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
     bearerAuth:
@@ -1600,6 +1757,11 @@ components:
       schema:
         type: string
       example: __Host-journal_token=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict
+    SetGoogleOAuthCookie:
+      description: "Binds the OAuth callback to the browser: `__Host-journal_google_oauth=<value>; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`, without `Domain`."
+      required: true
+      schema:
+        type: string
   schemas:
     ContractVersion:
       type: string
@@ -1612,6 +1774,37 @@ components:
       pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
       description: A UUID version 7 (RFC 9562) in its 36-character hyphenated form. Every ID in this API is a UUIDv7, because it is the primary key of every table. Any other version, such as a UUIDv4, is rejected with 400. Hex digits are accepted in either case, and the API always returns them in lowercase.
       example: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+    CalendarConnectionStatus:
+      type: string
+      enum: [not_configured, not_connected, connected, revoked]
+      description: Whether Google Calendar is configured on the server, has no connection, has an active connection, or has had its access revoked.
+    CalendarConnection:
+      type: object
+      required: [status, account_email, sync_in_progress, has_local_snapshot, last_synced_at, last_sync_error]
+      properties:
+        status:
+          $ref: "#/components/schemas/CalendarConnectionStatus"
+        account_email:
+          type: [string, "null"]
+          format: email
+          description: Google account email for display, if available.
+        sync_in_progress:
+          type: boolean
+        has_local_snapshot:
+          type: boolean
+          description: True when at least one imported Calendar is available or the complete list confirmed there were no eligible Calendars.
+        last_synced_at:
+          type: [string, "null"]
+          format: date-time
+        last_sync_error:
+          type: [string, "null"]
+    CalendarAuthorization:
+      type: object
+      required: [authorization_url]
+      properties:
+        authorization_url:
+          type: string
+          format: uri
     TaskStatus:
       type: string
       enum: [todo, doing, done]
@@ -2230,6 +2423,34 @@ components:
         detail:
           type: string
   responses:
+    CalendarNotConfigured:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The server has no Google Calendar configuration.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Conflict
+            status: 409
+            detail: Google Calendar is not configured.
+    CalendarConflict:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The Google Connection is not connected.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Conflict
+            status: 409
+            detail: The Google Connection is not connected.
     ContractVersionUnsupported:
       headers:
         Contract-Version:
