@@ -65,3 +65,21 @@ _Avoid_: Segment, city change, trip
 **Day**:
 The hours from one local midnight to the next as the owner lived them. The local date of an hour is read in the time zone of its city; an hour without a city uses the city where the owner is now, or UTC when there is none. A Day starts at the first hour whose local date is that date or later, and ends where the next Day starts, so every hour belongs to exactly one Day. A Day of travel gains or loses the hours of the time zone difference: longer after a move west, shorter after a move east.
 _Avoid_: Calendar day, UTC day
+
+### Agenda
+
+**Calendar**:
+A named collection of **Events** available to the connected Google account. The owner can show or hide its **Events** in Google Calendar.
+_Avoid_: List
+
+**Event**:
+A timed or all-day commitment in one **Calendar**. It can be a one-time commitment or a recurring series.
+_Avoid_: Appointment, meeting
+
+**Occurrence**:
+One scheduled realization of an **Event**. An occurrence in a recurring series keeps its original start as its identity within the series when it moves or is cancelled.
+_Avoid_: Instance
+
+**Google Connection**:
+The link between the Journal and the Google account whose **Calendars** the owner can access through the Journal.
+_Avoid_: Google account, integration
