@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: Journal API
-  version: 0.8.1
+  version: 0.9.0
   description: |-
-    API for the Projects, Tasks, Notebooks, and Notes of a single owner.
+    API for the Projects, Tasks, Notebooks, Notes, and Weather of a single owner.
 
-    Collections are returned in no particular order, and Clients sort them locally. The Timeline of Notes is the exception, because its pagination depends on its order.
+    Collections are returned in no particular order, and Clients sort them locally. The Notes Timeline is the exception, because its pagination depends on its order. The Stays of the City Timeline and the hours of a weather day are returned in time order.
 
     Every request must send `Contract-Version` with the version of this contract that the Client was built with, and every response carries the version the API implements. A CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) is exempt, because browsers never send custom headers in it. `GET /health` is also exempt, because it serves probes, not Clients. The API checks this header before anything else, including authentication, unknown paths (404), unsupported methods (405) and the request content type (415): a missing or malformed value, or a version below the minimum, returns 400 with a `ContractVersionProblem` that names the minimum version. From 1.0.0 on, the minimum is the first version of the current major (`X.0.0`); while the contract is at 0.x, any valid version is accepted. Clients must ignore response fields they do not know, because new versions add fields.
 
@@ -15,7 +15,7 @@ info:
 
     After the version, the API checks authentication (401), then the origin of cookie requests (403), and only then unknown paths (404), unsupported methods (405) and the request content type (415).
 
-    Every ID is a UUIDv7 (RFC 9562), the primary key of every table: Projects, Tasks, Notebooks, Notes, and Devices. This holds for the IDs that the API generates and for the IDs that a Client generates for an upsert (`PUT`). The API rejects a UUID of any other version, such as a UUIDv4, with 400.
+    Every ID is a UUIDv7 (RFC 9562), the primary key of every table: Projects, Tasks, Notebooks, Notes, Devices, and weather cities. This holds for the IDs that the API generates and for the IDs that a Client generates for an upsert (`PUT`). The API rejects a UUID of any other version, such as a UUIDv4, with 400.
 
     Request bodies must use `Content-Type: application/json`. In a request body, `null` means "no value": it is accepted only in a field that can be empty, such as the `description`, the `parent_id` or the `date` of a Task, and is rejected with 400 in any other field. To get a field's default in a `POST` or `PUT`, or to keep its value in a `PATCH`, omit the field. Unknown or read-only fields (`id`, `created_at`, `updated_at`, `deleted_at`) are rejected with 400, even when their value is `null`.
 
@@ -34,9 +34,11 @@ tags:
   - name: Notebooks
     description: Notebooks that group Notes, such as Diary or Plants.
   - name: Notes
-    description: Markdown Notes, each with a Partial Date, on the Timeline of their Notebook.
+    description: Markdown Notes, each with a Partial Date, on the Notes Timeline of their Notebook.
   - name: Devices
     description: Devices logged in with the master password. Each login creates a Device with its own token.
+  - name: Weather
+    description: Hourly weather for the city where the owner is, kept as a record of the weather in every city of the City Timeline. The owner chooses the city by hand; the API fetches the weather from Open-Meteo every hour, also while every Client is closed. Every instant is in UTC.
   - name: Health
     description: Whether the API can serve requests, for container and uptime probes.
 paths:
@@ -360,7 +362,7 @@ paths:
           description: |-
             Start of the date range: the start of this Partial Date's period, so `from=2026-12` starts at `2026-12-01T00:00`.
 
-            A top-level Task matches when the period of its `date` overlaps the range, even partially, with the same rule as the Timeline of Notes: a Task on `2026-11` (all of November) matches a range from `2026-11-28` to `2026-11-28`. A top-level Task without a date never matches `from` or `to`. The `date` of a Subtask is not checked.
+            A top-level Task matches when the period of its `date` overlaps the range, even partially, with the same rule as the Notes Timeline: a Task on `2026-11` (all of November) matches a range from `2026-11-28` to `2026-11-28`. A top-level Task without a date never matches `from` or `to`. The `date` of a Subtask is not checked.
           schema:
             $ref: "#/components/schemas/PartialDateBound"
           example: "2026-11-29"
@@ -873,15 +875,15 @@ paths:
     get:
       tags: [Notes]
       operationId: listNotes
-      summary: List the Timeline of Notes
+      summary: List the Notes Timeline
       description: |-
-        Returns the Notes of one Notebook that are not deleted, newest first, 50 per page. The Notebook is required: no Timeline mixes Notebooks.
+        Returns the Notes of one Notebook that are not deleted, newest first, 50 per page. The Notebook is required: no Notes Timeline mixes Notebooks.
 
         The order is `date` descending by the start of its period, then finer precision first, then `created_at` descending, then `id` descending. A coarse Note comes at the start of its period: `2026-08-04` → `2026-08` → `2026-05-10T10:30` → `2026-05` → `2026`.
 
-        `q`, `from` and `to` filter the Timeline and combine with a logical AND. The order and the page size stay the same.
+        `q`, `from` and `to` filter the Notes Timeline and combine with a logical AND. The order and the page size stay the same.
 
-        The `Link` header (RFC 8288) gives the next page, with older Notes, as `rel="next"`, and the previous page, with newer Notes, as `rel="prev"`. Each link exists only when there are Notes in that direction, and the header is absent when neither exists. A previous page also comes newest first. `to` limits only the first page, the one without `cursor`: it sets where the Timeline starts. Pages reached through a cursor, in both directions, hold the Notes that match `q` and `from`, so a Timeline that started with `to` can go back up to the newest Note and then down again without skipping Notes. Without `to`, the first page has no `rel="prev"`. A first page with `to` has `rel="prev"` when Notes after `to` match `q` and `from`, even when the page itself is empty. Pagination stays stable even when Notes are created or deleted between pages.
+        The `Link` header (RFC 8288) gives the next page, with older Notes, as `rel="next"`, and the previous page, with newer Notes, as `rel="prev"`. Each link exists only when there are Notes in that direction, and the header is absent when neither exists. A previous page also comes newest first. `to` limits only the first page, the one without `cursor`: it sets where the Notes Timeline starts. Pages reached through a cursor, in both directions, hold the Notes that match `q` and `from`, so a Notes Timeline that started with `to` can go back up to the newest Note and then down again without skipping Notes. Without `to`, the first page has no `rel="prev"`. A first page with `to` has `rel="prev"` when Notes after `to` match `q` and `from`, even when the page itself is empty. Pagination stays stable even when Notes are created or deleted between pages.
 
         The links repeat `notebook`, `q`, `from` and `to` next to `cursor`. Follow them as given: a cursor sent with filters different from those of the page that produced it returns 400.
       parameters:
@@ -1124,7 +1126,7 @@ paths:
       tags: [Notes]
       operationId: deleteNote
       summary: Delete a Note
-      description: Soft delete. The Note then returns 404 on every endpoint and disappears from the Timeline. There is no restore.
+      description: Soft delete. The Note then returns 404 on every endpoint and disappears from the Notes Timeline. There is no restore.
       responses:
         "204":
           headers:
@@ -1290,6 +1292,228 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/DeviceNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /weather/cities:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+    get:
+      tags: [Weather]
+      operationId: searchWeatherCities
+      summary: Search cities by name
+      description: |-
+        Passes `q` to the Open-Meteo Geocoding API and returns the cities it finds, in the provider's order. Each result shows its region and country, so cities with the same name can be told apart.
+
+        Every result is saved in the API's catalog of cities, so its `id` can be sent to `changeWeatherCity` and `correctWeatherCity`. The provider's key of a city sets its identity: searching the same city again returns the same `id`.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Name of the city, or the start of it. Leading and trailing whitespace is trimmed, and the limit applies after trimming. An empty or whitespace-only value is rejected.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+          example: Joinville
+      responses:
+        "200":
+          description: Cities that match `q`, empty when there are none.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WeatherCity"
+        "400":
+          $ref: "#/components/responses/InvalidWeatherCitySearch"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/WeatherProviderUnavailable"
+  /weather/stays:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+    get:
+      tags: [Weather]
+      operationId: listWeatherStays
+      summary: List the Stays of the City Timeline
+      description: |-
+        Returns the Stays that overlap the range from `from` to `to`, ordered by `start`. A Stay overlaps the range when it starts before `to` and ends after `from`; the Stays are returned whole, not cut at the range. Without `from` and `to`, the whole City Timeline is returned.
+
+        The last Stay is open and has `end` set to `null`. A pending Stay, one that starts at the next full hour after a `changeWeatherCity`, is included like any other Stay.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: Start of the range, an instant. Without it, the range has no start.
+          schema:
+            type: string
+            format: date-time
+          example: "2026-11-01T00:00:00Z"
+        - name: to
+          in: query
+          required: false
+          description: End of the range, an instant that the range does not include. Without it, the range has no end. It must be after `from`.
+          schema:
+            type: string
+            format: date-time
+          example: "2026-12-01T00:00:00Z"
+      responses:
+        "200":
+          description: Stays that overlap the range, ordered by `start`, empty when there are none.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WeatherStay"
+        "400":
+          $ref: "#/components/responses/InvalidWeatherStayQuery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /weather/city-change:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+    post:
+      tags: [Weather]
+      operationId: changeWeatherCity
+      summary: Change the current city
+      description: |-
+        Creates a Stay in `city_id` that starts at the next full hour after the server's current instant, so the hour in progress keeps its city: a change at 15:40 starts at 16:00. The first city of the City Timeline follows the same rule.
+
+        The new Stay replaces a pending Stay, one that starts after the current hour. Changing to the city of the current hour therefore cancels a pending change, because consecutive Stays in the same city merge.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WeatherCityChange"
+            example:
+              city_id: 0190f3a5-0000-7000-8000-00000000c171
+      responses:
+        "200":
+          description: The Stays from the current hour on, ordered by `start`. The Stay of the current hour comes first when there is one, followed by the pending Stay when there is one.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WeatherStay"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/WeatherCityRejected"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /weather/city-corrections:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+    post:
+      tags: [Weather]
+      operationId: correctWeatherCity
+      summary: Correct the city of past hours
+      description: |-
+        Assigns `city_id` to every hour from `start` to `end`, `end` not included. The API cuts and merges the Stays around the range: a correction in the middle of a Stay splits it in three, consecutive Stays in the same city merge, and a correction before the first Stay becomes the new start of the City Timeline. The hours after `end` keep their city, so correcting the past never rewrites the present.
+
+        `start` and `end` must be full hours, `start` must be at or after `2017-01-01T00:00:00Z`, the first hour with complete data, and `start` must be before `end`. `end` may be at most the end of the current hour, so a correction can include the hour in progress but no later hour. A correction always names a city: there is no way to assign "no city".
+
+        The weather of every corrected hour whose city changes becomes `pending` under the new city, and its values from the old city are dropped. The API returns at once and fetches the new weather in the background, so a large correction does not wait for the provider.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WeatherCityCorrection"
+            example:
+              city_id: 0190f3a5-0000-7000-8000-00000000c171
+              start: "2026-11-23T10:00:00Z"
+              end: "2026-11-25T18:00:00Z"
+      responses:
+        "200":
+          description: The Stays that overlap the corrected range after the correction, ordered by `start`.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 1
+                items:
+                  $ref: "#/components/schemas/WeatherStay"
+        "400":
+          $ref: "#/components/responses/InvalidWeatherCityCorrection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/WeatherCityCorrectionRejected"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /weather/days/{date}:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - name: date
+        in: path
+        required: true
+        description: A calendar date as `YYYY-MM-DD`, or `today`. `today` is the local date of the current instant in the time zone of the city of the current hour, or in UTC when the current hour has no city.
+        schema:
+          type: string
+          pattern: ^(\d{4}-\d{2}-\d{2}|today)$
+        examples:
+          today:
+            value: today
+          date:
+            value: "2026-11-30"
+    get:
+      tags: [Weather]
+      operationId: getWeatherDay
+      summary: Get the weather of one day
+      description: |-
+        Returns the weather of every hour of one day. The day runs from local midnight to the next local midnight in the time zone of the Stay that covers that first midnight, or in UTC when no Stay covers it. A day with a daylight saving change has its real 23 or 25 hours, so no hour is lost or repeated.
+
+        Each hour is an absolute instant with its own city, so a day that crosses time zones stays unambiguous: a Client labels an hour in another time zone with that city's offset. The API decides the status of each hour:
+
+        - `forecast`: the latest prediction for the hour. It is replaced whenever a newer prediction arrives.
+        - `observed`: the Observed Weather from consolidated past data. An hour becomes `observed` once it ended at least 12 hours ago, and its values do not change after that unless a correction changes its city.
+        - `pending`: the hour has a city, but the API does not have its weather yet, such as right after a correction. `values` is `null`.
+        - `null`: the hour has no city, so `city` and `values` are also `null`.
+      responses:
+        "200":
+          description: The day and its hours.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WeatherDay"
+        "400":
+          $ref: "#/components/responses/InvalidWeatherDate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalServerError"
 components:
@@ -1756,6 +1980,202 @@ components:
         status:
           type: string
           const: ok
+    WeatherCity:
+      type: object
+      description: A city in the API's catalog, as the Open-Meteo Geocoding API describes it.
+      required: [id, name, region, country_code, latitude, longitude, time_zone]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuidv7"
+        name:
+          type: string
+        region:
+          type: [string, "null"]
+          description: The first-level administrative area, such as a state, or `null` when the provider has none.
+        country_code:
+          type: string
+          pattern: ^[A-Z]{2}$
+          description: ISO 3166-1 alpha-2 code of the country.
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        time_zone:
+          type: string
+          description: IANA time zone of the city, such as `America/Sao_Paulo`.
+      example:
+        id: 0190f3a5-0000-7000-8000-00000000c171
+        name: Joinville
+        region: Santa Catarina
+        country_code: BR
+        latitude: -26.30444
+        longitude: -48.84556
+        time_zone: America/Sao_Paulo
+    WeatherStay:
+      type: object
+      description: A Stay of the City Timeline. It starts at a full hour and ends where the next Stay starts.
+      required: [city, start, end]
+      properties:
+        city:
+          $ref: "#/components/schemas/WeatherCity"
+        start:
+          type: string
+          format: date-time
+          description: First hour of the Stay, a full hour.
+        end:
+          type: [string, "null"]
+          format: date-time
+          description: Start of the next Stay, not included, or `null` for the last Stay, which is open.
+      example:
+        city:
+          id: 0190f3a5-0000-7000-8000-00000000c171
+          name: Joinville
+          region: Santa Catarina
+          country_code: BR
+          latitude: -26.30444
+          longitude: -48.84556
+          time_zone: America/Sao_Paulo
+        start: "2026-11-30T19:00:00Z"
+        end: null
+    WeatherCityReference:
+      $ref: "#/components/schemas/Uuidv7"
+      description: ID of a city returned by `searchWeatherCities`. The API returns 422 for an ID that is not in its catalog.
+    WeatherCityChange:
+      type: object
+      additionalProperties: false
+      required: [city_id]
+      properties:
+        city_id:
+          $ref: "#/components/schemas/WeatherCityReference"
+    WeatherCityCorrection:
+      type: object
+      additionalProperties: false
+      required: [city_id, start, end]
+      properties:
+        city_id:
+          $ref: "#/components/schemas/WeatherCityReference"
+        start:
+          type: string
+          format: date-time
+          description: First corrected hour. It must be a full hour, at or after `2017-01-01T00:00:00Z`, and before `end`.
+        end:
+          type: string
+          format: date-time
+          description: End of the correction, not included. It must be a full hour, after `start`, and at most the end of the current hour.
+    WeatherDay:
+      type: object
+      required: [date, time_zone, start, end, current_hour, hours]
+      properties:
+        date:
+          type: string
+          format: date
+          description: The local date of the day. For `today`, the date it resolved to.
+        time_zone:
+          type: string
+          description: IANA time zone that sets the bounds of the day, from the city at its first midnight, or `UTC` when that midnight has no city.
+        start:
+          type: string
+          format: date-time
+          description: Local midnight that starts the day.
+        end:
+          type: string
+          format: date-time
+          description: Local midnight that ends the day, not included.
+        current_hour:
+          type: [string, "null"]
+          format: date-time
+          description: Start of the hour in progress when the day contains it, or `null`.
+        hours:
+          type: array
+          minItems: 23
+          maxItems: 25
+          description: Every hour of the day, ordered by `start`.
+          items:
+            $ref: "#/components/schemas/WeatherHour"
+    WeatherHour:
+      type: object
+      description: One hour of a day. An hour without a city has `city`, `status` and `values` set to `null`. A `pending` hour has a city and `values` set to `null`.
+      required: [start, end, city, status, values]
+      properties:
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+          description: End of the hour, not included.
+        city:
+          anyOf:
+            - $ref: "#/components/schemas/WeatherCity"
+            - type: "null"
+          description: The city of the hour in the City Timeline, or `null` when it has none.
+        status:
+          type: [string, "null"]
+          enum: [forecast, observed, pending, null]
+          description: Whether the values are a Forecast, Observed Weather, or not available yet; `null` when the hour has no city. See `getWeatherDay`.
+        values:
+          anyOf:
+            - $ref: "#/components/schemas/WeatherValues"
+            - type: "null"
+          description: The weather of the hour, or `null` when the hour has no city or is `pending`.
+      example:
+        start: "2026-11-30T18:00:00Z"
+        end: "2026-11-30T19:00:00Z"
+        city:
+          id: 0190f3a5-0000-7000-8000-00000000c171
+          name: Joinville
+          region: Santa Catarina
+          country_code: BR
+          latitude: -26.30444
+          longitude: -48.84556
+          time_zone: America/Sao_Paulo
+        status: forecast
+        values:
+          temperature_c: 27.4
+          apparent_temperature_c: 30.1
+          weather_code: 2
+          precipitation_mm: 0
+          precipitation_probability_pct: 20
+          wind_speed_kmh: 11.2
+          relative_humidity_pct: 68
+    WeatherValues:
+      type: object
+      description: Weather of one hour in metric units. Any value can be `null` when the provider does not give it.
+      required: [temperature_c, apparent_temperature_c, weather_code, precipitation_mm, precipitation_probability_pct, wind_speed_kmh, relative_humidity_pct]
+      properties:
+        temperature_c:
+          type: [number, "null"]
+          description: Air temperature at 2 m, in °C.
+        apparent_temperature_c:
+          type: [number, "null"]
+          description: Feels-like temperature, in °C.
+        weather_code:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 99
+          description: WMO weather interpretation code, as Open-Meteo gives it.
+        precipitation_mm:
+          type: [number, "null"]
+          minimum: 0
+          description: Total precipitation during the hour, in mm.
+        precipitation_probability_pct:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 100
+          description: Chance of precipitation, in %. Only a Forecast has it; it is `null` in Observed Weather.
+        wind_speed_kmh:
+          type: [number, "null"]
+          minimum: 0
+          description: Wind speed at 10 m, in km/h.
+        relative_humidity_pct:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 100
+          description: Relative humidity at 2 m, in %.
     Problem:
       type: object
       description: Problem details (RFC 9457).
@@ -2197,6 +2617,169 @@ components:
             title: Conflict
             status: 409
             detail: A notebook named Plants already exists.
+    InvalidWeatherCitySearch:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The `q` parameter is missing, empty or too long, or the `Contract-Version` header is rejected.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: The q query parameter must have 1 to 100 characters.
+    InvalidWeatherStayQuery:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: "`from` or `to` is not a date-time, `from` is not before `to`, or the `Contract-Version` header is rejected."
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          examples:
+            invalidBound:
+              summary: Bound is not a date-time
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The from query parameter must be a date-time, such as 2026-11-01T00:00:00Z.
+            invertedRange:
+              summary: Range does not start before it ends
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The from query parameter must be before to.
+    InvalidWeatherCityCorrection:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: |-
+        Invalid correction. Besides the cases of `BadRequest`, `errors` lists a `start` or `end` that is not a full hour, a `start` before `2017-01-01T00:00:00Z`, and a `start` that is not before `end`. An `end` after the end of the current hour returns 422, not 400.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/ValidationProblem"
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          examples:
+            notFullHour:
+              summary: Bound is not a full hour
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The request body is invalid.
+                errors:
+                  - pointer: "#/start"
+                    detail: Must be a full hour, such as 2026-11-23T10:00:00Z.
+            beforeFirstHour:
+              summary: Start before 2017-01-01T00:00:00Z
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The request body is invalid.
+                errors:
+                  - pointer: "#/start"
+                    detail: Must be at or after 2017-01-01T00:00:00Z.
+            invertedRange:
+              summary: Start is not before end
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The request body is invalid.
+                errors:
+                  - pointer: "#/end"
+                    detail: Must be after start.
+    WeatherCityRejected:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The `city_id` is not in the API's catalog of cities.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ValidationProblem"
+          example:
+            type: about:blank
+            title: Unprocessable Content
+            status: 422
+            detail: The city cannot be used.
+            errors:
+              - pointer: "#/city_id"
+                detail: City 0190f3a5-0000-7000-8000-00000000c171 does not exist.
+    WeatherCityCorrectionRejected:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The `city_id` is not in the API's catalog of cities, or `end` is after the end of the current hour.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ValidationProblem"
+          examples:
+            unknownCity:
+              summary: City is not in the catalog
+              value:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: The city cannot be used.
+                errors:
+                  - pointer: "#/city_id"
+                    detail: City 0190f3a5-0000-7000-8000-00000000c171 does not exist.
+            endInFuture:
+              summary: End after the end of the current hour
+              value:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: The correction cannot be applied.
+                errors:
+                  - pointer: "#/end"
+                    detail: Must be at most the end of the current hour, 2026-11-30T19:00:00Z.
+    InvalidWeatherDate:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The path date is not `today` or a `YYYY-MM-DD` date that exists in the calendar, or the `Contract-Version` header is rejected.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: The date must be today or a date that exists, such as 2026-11-30.
+    WeatherProviderUnavailable:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The API cannot reach the weather provider, Open-Meteo.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            detail: The weather provider is unavailable.
     UnsupportedMediaType:
       headers:
         Contract-Version:
