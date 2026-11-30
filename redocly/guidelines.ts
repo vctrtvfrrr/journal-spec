@@ -123,10 +123,12 @@ function unsupportedMediaType(): Visitor {
   };
 }
 
+const ID_PATH_PARAMETER = /\{(id|\w+_id)\}/;
+
 function invalidAndUnknownId(): Visitor {
   return {
     PathItem(pathItem, { key, report, location }) {
-      if (!String(key).includes("{")) return;
+      if (!ID_PATH_PARAMETER.test(String(key))) return;
       for (const method of HTTP_METHODS) {
         const responses = pathItem[method]?.responses;
         const isUpsert = method === "put";

@@ -222,6 +222,16 @@ describe("guidelines", () => {
     expect(ids).toContain("journal/g06-invalid-and-unknown-id");
   });
 
+  it("G-06 accepts an operation on a path whose parameter is not an ID", async () => {
+    const ids = await violations((document) => {
+      const { get } = document.paths["/tasks/{id}"];
+      delete get.responses[404];
+      delete document.paths["/tasks/{id}"];
+      document.paths["/tasks/{date}"] = { get };
+    });
+    expect(ids).not.toContain("journal/g06-invalid-and-unknown-id");
+  });
+
   it("G-07 rejects a response without the Contract-Version header", async () => {
     const ids = await violations((document) => delete document.paths["/tasks"].post.responses[201].headers);
     expect(ids).toContain("journal/g07-contract-version-header");
