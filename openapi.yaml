@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Journal API
-  version: 0.10.0
+  version: 0.11.0
   description: |-
     API for the Projects, Tasks, Notebooks, Notes, Weather, and Agenda of a single owner.
 
@@ -1709,7 +1709,7 @@ paths:
       operationId: listCalendarOccurrences
       summary: List Occurrences in a civil date range
       description: |-
-        Returns Occurrences in visible Calendars whose effective period overlaps the range. All-day Events compare their civil dates with the half-open interval from `from` through `to`. Timed Events compare instants against local midnight of `from` and local midnight of `to` in `time_zone`. An Event that ends exactly at a day boundary does not extend into that next day. A declined invitation is never listed.
+        Returns Occurrences in visible Calendars whose effective period overlaps the range. All-day Events compare their civil dates with the half-open interval `[from, to)`. Timed Events compare instants against local midnight of `from` and local midnight of `to` in `time_zone`. An Event that ends exactly at a day boundary does not extend into that next day. A declined invitation is never listed.
 
         Results are ordered by first visible day, then all-day before timed on that day, then effective start, then `event_id`, then `occurrence_start`. A moved Occurrence keeps its original `occurrence_start` and is listed by its effective period.
 
@@ -1756,6 +1756,71 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /calendar/events:
+    post:
+      tags: [Agenda]
+      operationId: createCalendarEvent
+      summary: Create a one-time Event
+      description: |-
+        Creates a one-time Event in a visible Calendar with `writable: true`. An ineligible Calendar returns 409. The period's `end` must be strictly after its `start`.
+
+        The Client generates an `idempotency_key` once per logical submission and resends it on retry. Reusing the same key and body returns 200 with the original confirmed Event. Reusing the key with another body, or after the Event was deleted, returns 409.
+      parameters:
+        - $ref: "#/components/parameters/ContractVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CalendarEventInput"
+            example:
+              idempotency_key: 0190f3a4-0000-7000-8000-0000000b0a7d
+              calendar_id: 0190f3a3-1111-7000-8000-0000000de71c
+              title: Dentist
+              period:
+                all_day: false
+                start: "2026-12-02T12:00:00Z"
+                end: "2026-12-02T12:30:00Z"
+                time_zone: America/Sao_Paulo
+      responses:
+        "200":
+          description: The confirmed Event from a previous submission with the same key and body.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarEvent"
+        "201":
+          description: The Event was created and confirmed by Google Calendar.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+            Location:
+              description: Path of the created Event.
+              required: true
+              schema:
+                type: string
+              example: /calendar/events/0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/CalendarEventCreateConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/CalendarProviderUnavailable"
   /calendar/events/{id}:
     parameters:
       - $ref: "#/components/parameters/ContractVersion"
@@ -1854,6 +1919,84 @@ paths:
           $ref: "#/components/responses/CalendarEventNotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags: [Agenda]
+      operationId: updateCalendarEvent
+      summary: Update a one-time Event, an Occurrence, or a series
+      description: |-
+        Changes the selected fields in Google Calendar and returns the confirmed Event. A recurring Event requires `scope`. Use `scope=occurrence` with the original `occurrence_start` and the Occurrence version. Use `scope=series` with the master ID and `series.version`.
+
+        A series edit accepts only `title`, `description`, and `location`. A `period` with `scope=series` returns 400. Omitting a text field keeps its current value. Sending `null` for `description` or `location` clears it.
+
+        A period change requires the full `period`, and its `end` must be strictly after its `start`. A one-time Event or an individual Occurrence can switch between all-day and timed. The original `occurrence_start` of a changed Occurrence stays the same.
+      parameters:
+        - $ref: "#/components/parameters/CalendarEventScope"
+        - $ref: "#/components/parameters/OccurrenceStartQuery"
+        - $ref: "#/components/parameters/CalendarEventVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CalendarEventChanges"
+            example:
+              title: Dentist follow-up
+              location: null
+      responses:
+        "200":
+          description: The updated Event confirmed by Google Calendar.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarEvent"
+        "400":
+          $ref: "#/components/responses/InvalidCalendarEventWrite"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/CalendarEventNotFound"
+        "409":
+          $ref: "#/components/responses/CalendarEventWriteConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/CalendarProviderUnavailable"
+    delete:
+      tags: [Agenda]
+      operationId: deleteCalendarEvent
+      summary: Delete a one-time Event, an Occurrence, or a series
+      description: Deletes the Event in Google Calendar and updates the local copy when Google confirms it. Use `scope=occurrence` with the original `occurrence_start` and the Occurrence version to delete only that Occurrence. Use `scope=series` with the master ID and `series.version` to delete the series and all its Occurrences.
+      parameters:
+        - $ref: "#/components/parameters/CalendarEventScope"
+        - $ref: "#/components/parameters/OccurrenceStartQuery"
+        - $ref: "#/components/parameters/CalendarEventVersion"
+      responses:
+        "204":
+          description: Google Calendar confirmed the deletion.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+        "400":
+          $ref: "#/components/responses/InvalidCalendarEventDelete"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/CalendarEventNotFound"
+        "409":
+          $ref: "#/components/responses/CalendarEventWriteConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/CalendarProviderUnavailable"
 components:
   securitySchemes:
     bearerAuth:
@@ -1879,6 +2022,22 @@ components:
       description: Original start of an Occurrence. Required for a recurring Event on a detail request or a write with `scope=occurrence`. A one-time Event rejects this parameter with 400. An all-day series requires a civil date and a timed series requires a UTC date-time ending in `Z`. Using the wrong form returns 400.
       schema:
         $ref: "#/components/schemas/OccurrenceStart"
+    CalendarEventScope:
+      name: scope
+      in: query
+      description: Required for a recurring Event and rejected for a one-time Event. The `occurrence` scope requires `occurrence_start`. The `series` scope targets the master ID without `occurrence_start`.
+      schema:
+        type: string
+        enum: [occurrence, series]
+    CalendarEventVersion:
+      name: version
+      in: query
+      required: true
+      description: Opaque version from the detail the Client edited. Send `series.version` for the `series` scope and `version` for the one-time Event or Occurrence.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
     DeviceId:
       name: id
       in: path
@@ -2027,10 +2186,12 @@ components:
         start:
           type: string
           format: date
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
           description: First civil date of the Event.
         end:
           type: string
           format: date
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
           description: Exclusive end date. It must be after the start date.
     TimedPeriod:
       type: object
@@ -2043,10 +2204,12 @@ components:
         start:
           type: string
           format: date-time
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$'
           description: Instant at which the Event starts.
         end:
           type: string
           format: date-time
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$'
           description: Exclusive end instant. It must be after the start instant.
         time_zone:
           type: string
@@ -2061,9 +2224,12 @@ components:
       type: string
       description: The original start of an Occurrence. An all-day series uses a civil date. A timed series uses a UTC date-time ending in `Z`. A moved Occurrence keeps this value.
       anyOf:
-        - format: date
-        - format: date-time
-          pattern: Z$
+        - type: string
+          format: date
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+        - type: string
+          format: date-time
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$'
     CalendarOccurrence:
       type: object
       required: [event_id, occurrence_start, calendar_id, title, location, period]
@@ -2153,6 +2319,45 @@ components:
           anyOf:
             - $ref: "#/components/schemas/CalendarSeries"
             - type: "null"
+    CalendarEventInput:
+      type: object
+      additionalProperties: false
+      required: [idempotency_key, calendar_id, title, period]
+      properties:
+        idempotency_key:
+          $ref: "#/components/schemas/Uuidv7"
+          description: A Client-generated key that stays the same for every retry of one logical submission.
+        calendar_id:
+          $ref: "#/components/schemas/Uuidv7"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        description:
+          type: [string, "null"]
+          maxLength: 8192
+        location:
+          type: [string, "null"]
+          maxLength: 1024
+        period:
+          $ref: "#/components/schemas/CalendarPeriod"
+    CalendarEventChanges:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        description:
+          type: [string, "null"]
+          maxLength: 8192
+        location:
+          type: [string, "null"]
+          maxLength: 1024
+        period:
+          $ref: "#/components/schemas/CalendarPeriod"
     TaskStatus:
       type: string
       enum: [todo, doing, done]
@@ -2845,6 +3050,115 @@ components:
             title: Not Found
             status: 404
             detail: The Event or Occurrence was not found.
+    InvalidCalendarEventWrite:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The Event ID, scope, original start, version, or request body is invalid, or the `Contract-Version` header is rejected. A series edit rejects `period`.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/ValidationProblem"
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: The period cannot be changed with scope=series.
+    InvalidCalendarEventDelete:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The Event ID, scope, original start, or version is invalid, or the `Contract-Version` header is rejected.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: The occurrence_start query parameter is required with scope=occurrence.
+    CalendarEventCreateConflict:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The idempotency key conflicts with an earlier submission, the confirmed Event was deleted, the Calendar does not allow creation, or the Google Connection is not connected.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            idempotencyKey:
+              summary: Conflicting idempotency key
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The idempotency key was used for another request.
+            unwritableCalendar:
+              summary: Ineligible Calendar
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The Calendar does not allow new Events.
+            notConnected:
+              summary: Google Connection unavailable
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The Google Connection is not connected.
+    CalendarEventWriteConflict:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The Event version changed, the Event is ineligible for this write, or the Google Connection is not connected.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            versionChanged:
+              summary: Stale Event version
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The Event changed since it was read.
+            ineligibleEvent:
+              summary: Read-only Event
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The Event cannot be edited from the Journal.
+            notConnected:
+              summary: Google Connection unavailable
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The Google Connection is not connected.
+    CalendarProviderUnavailable:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: Google Calendar is unavailable or the API could not confirm the local update. The change may have been applied. The API reconciles the local copy.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            detail: Google Calendar is unavailable. The change may have been applied; the Agenda will refresh.
     ContractVersionUnsupported:
       headers:
         Contract-Version:
