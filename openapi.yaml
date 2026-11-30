@@ -1675,6 +1675,185 @@ paths:
           $ref: "#/components/responses/CalendarConflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /calendars:
+    get:
+      tags: [Agenda]
+      operationId: listCalendars
+      summary: List visible Calendars
+      description: Returns the selected, visible Calendars that the Google Connection can read from the local copy. Without a Google Connection, returns an empty array.
+      parameters:
+        - $ref: "#/components/parameters/ContractVersion"
+      responses:
+        "200":
+          description: The visible Calendars.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Calendar"
+        "400":
+          $ref: "#/components/responses/ContractVersionUnsupported"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /calendar/occurrences:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+    get:
+      tags: [Agenda]
+      operationId: listCalendarOccurrences
+      summary: List Occurrences in a civil date range
+      description: |-
+        Returns Occurrences in visible Calendars whose effective period overlaps the range. All-day Events compare their civil dates with the half-open interval from `from` through `to`. Timed Events compare instants against local midnight of `from` and local midnight of `to` in `time_zone`. An Event that ends exactly at a day boundary does not extend into that next day. A declined invitation is never listed.
+
+        Results are ordered by first visible day, then all-day before timed on that day, then effective start, then `event_id`, then `occurrence_start`. A moved Occurrence keeps its original `occurrence_start` and is listed by its effective period.
+
+        If `incomplete` is true, the API could not expand at least one series, and the Client should point to Google Calendar. Without a Google Connection, the list is empty and `incomplete` is false.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First civil date to include.
+          schema:
+            type: string
+            format: date
+          example: "2026-11-29"
+        - name: to
+          in: query
+          required: true
+          description: Exclusive end date. It must be after `from` and at most 62 civil days after it. For example, `2026-11-29` to `2027-01-10` spans 42 civil days.
+          schema:
+            type: string
+            format: date
+          example: "2027-01-10"
+        - name: time_zone
+          in: query
+          required: true
+          description: IANA time zone used to find the day boundaries for timed Events.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+          example: America/Sao_Paulo
+      responses:
+        "200":
+          description: The Occurrences in the requested range and whether any series could not be expanded.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarOccurrenceList"
+        "400":
+          $ref: "#/components/responses/InvalidCalendarOccurrenceQuery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /calendar/events/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/CalendarEventId"
+    get:
+      tags: [Agenda]
+      operationId: getCalendarEvent
+      summary: Get a one-time Event or an Occurrence
+      description: Returns the Event details and permissions. A recurring Event requires `occurrence_start` and includes the series details and permissions.
+      parameters:
+        - $ref: "#/components/parameters/OccurrenceStartQuery"
+      responses:
+        "200":
+          description: The Event details.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarEvent"
+              examples:
+                oneTime:
+                  summary: A one-time timed Event
+                  value:
+                    event_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+                    occurrence_start: null
+                    calendar_id: 0190f3a3-1111-7000-8000-0000000de71c
+                    title: Dentist
+                    description: null
+                    location: null
+                    period:
+                      all_day: false
+                      start: "2026-12-02T12:00:00Z"
+                      end: "2026-12-02T12:30:00Z"
+                      time_zone: America/Sao_Paulo
+                    html_link: null
+                    version: event-version
+                    can_edit: true
+                    can_delete: true
+                    series: null
+                allDay:
+                  summary: An all-day Occurrence of a series
+                  value:
+                    event_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a91
+                    occurrence_start: "2026-12-05"
+                    calendar_id: 0190f3a3-1111-7000-8000-0000000de71c
+                    title: Market day
+                    description: null
+                    location: null
+                    period:
+                      all_day: true
+                      start: "2026-12-05"
+                      end: "2026-12-06"
+                    html_link: null
+                    version: occurrence-version
+                    can_edit: true
+                    can_delete: true
+                    series:
+                      title: Market day
+                      description: null
+                      location: null
+                      version: series-version
+                      can_edit: true
+                      can_delete: true
+                moved:
+                  summary: A timed Occurrence moved to another day
+                  value:
+                    event_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a92
+                    occurrence_start: "2026-12-03T18:00:00Z"
+                    calendar_id: 0190f3a3-1111-7000-8000-0000000de71c
+                    title: Piano practice
+                    description: null
+                    location: null
+                    period:
+                      all_day: false
+                      start: "2026-12-04T18:00:00Z"
+                      end: "2026-12-04T19:00:00Z"
+                      time_zone: America/Sao_Paulo
+                    html_link: null
+                    version: occurrence-version
+                    can_edit: true
+                    can_delete: true
+                    series:
+                      title: Piano practice
+                      description: null
+                      location: null
+                      version: series-version
+                      can_edit: true
+                      can_delete: true
+        "400":
+          $ref: "#/components/responses/InvalidCalendarEventQuery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/CalendarEventNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
     bearerAuth:
@@ -1687,6 +1866,19 @@ components:
       name: __Host-journal_token
       description: "The same token, set by `POST /devices` with `token_delivery: cookie`. Used only when the request has no `Authorization` header."
   parameters:
+    CalendarEventId:
+      name: id
+      in: path
+      required: true
+      description: The `event_id` of a one-time Event or the series master.
+      schema:
+        $ref: "#/components/schemas/Uuidv7"
+    OccurrenceStartQuery:
+      name: occurrence_start
+      in: query
+      description: Original start of an Occurrence. Required for a recurring Event on a detail request or a write with `scope=occurrence`. A one-time Event rejects this parameter with 400. An all-day series requires a civil date and a timed series requires a UTC date-time ending in `Z`. Using the wrong form returns 400.
+      schema:
+        $ref: "#/components/schemas/OccurrenceStart"
     DeviceId:
       name: id
       in: path
@@ -1805,6 +1997,162 @@ components:
         authorization_url:
           type: string
           format: uri
+    Calendar:
+      type: object
+      required: [id, name, color, writable, primary]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuidv7"
+        name:
+          type: string
+        color:
+          type: string
+          pattern: '^#[0-9a-f]{6}$'
+          description: The Calendar color in lowercase hexadecimal.
+          example: "#1a73e8"
+        writable:
+          type: boolean
+          description: Whether the Google Connection can write Events in this Calendar.
+        primary:
+          type: boolean
+          description: Whether this is the connected account's primary Calendar.
+    AllDayPeriod:
+      type: object
+      additionalProperties: false
+      required: [all_day, start, end]
+      properties:
+        all_day:
+          type: boolean
+          const: true
+        start:
+          type: string
+          format: date
+          description: First civil date of the Event.
+        end:
+          type: string
+          format: date
+          description: Exclusive end date. It must be after the start date.
+    TimedPeriod:
+      type: object
+      additionalProperties: false
+      required: [all_day, start, end, time_zone]
+      properties:
+        all_day:
+          type: boolean
+          const: false
+        start:
+          type: string
+          format: date-time
+          description: Instant at which the Event starts.
+        end:
+          type: string
+          format: date-time
+          description: Exclusive end instant. It must be after the start instant.
+        time_zone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The IANA time zone in which the Event was written. A recurring series expands in this time zone.
+    CalendarPeriod:
+      oneOf:
+        - $ref: "#/components/schemas/AllDayPeriod"
+        - $ref: "#/components/schemas/TimedPeriod"
+    OccurrenceStart:
+      type: string
+      description: The original start of an Occurrence. An all-day series uses a civil date. A timed series uses a UTC date-time ending in `Z`. A moved Occurrence keeps this value.
+      anyOf:
+        - format: date
+        - format: date-time
+          pattern: Z$
+    CalendarOccurrence:
+      type: object
+      required: [event_id, occurrence_start, calendar_id, title, location, period]
+      properties:
+        event_id:
+          $ref: "#/components/schemas/Uuidv7"
+        occurrence_start:
+          description: Original start of this Occurrence, or null for a one-time Event.
+          anyOf:
+            - $ref: "#/components/schemas/OccurrenceStart"
+            - type: "null"
+        calendar_id:
+          $ref: "#/components/schemas/Uuidv7"
+        title:
+          type: string
+        location:
+          type: [string, "null"]
+        period:
+          $ref: "#/components/schemas/CalendarPeriod"
+    CalendarOccurrenceList:
+      type: object
+      required: [occurrences, incomplete]
+      properties:
+        occurrences:
+          type: array
+          items:
+            $ref: "#/components/schemas/CalendarOccurrence"
+        incomplete:
+          type: boolean
+          description: True when at least one series could not be expanded.
+    CalendarSeries:
+      type: object
+      required: [title, description, location, version, can_edit, can_delete]
+      properties:
+        title:
+          type: string
+        description:
+          type: [string, "null"]
+        location:
+          type: [string, "null"]
+        version:
+          type: string
+          description: Opaque version of the series. Clients send it unchanged for a series edit or deletion.
+        can_edit:
+          type: boolean
+          description: Whether the Client can change the series text fields. False for invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
+        can_delete:
+          type: boolean
+          description: Whether the Client can delete the series. False for invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
+    CalendarEvent:
+      type: object
+      required: [event_id, occurrence_start, calendar_id, title, description, location, period, html_link, version, can_edit, can_delete, series]
+      properties:
+        event_id:
+          $ref: "#/components/schemas/Uuidv7"
+        occurrence_start:
+          description: Original start of this Occurrence, or null for a one-time Event.
+          anyOf:
+            - $ref: "#/components/schemas/OccurrenceStart"
+            - type: "null"
+        calendar_id:
+          $ref: "#/components/schemas/Uuidv7"
+        title:
+          type: string
+        description:
+          type: [string, "null"]
+        location:
+          type: [string, "null"]
+        period:
+          $ref: "#/components/schemas/CalendarPeriod"
+          description: Effective period of the Event or Occurrence.
+        html_link:
+          type: [string, "null"]
+          format: uri
+          description: Link to open the Event in Google Calendar, if available.
+        version:
+          type: string
+          description: Opaque version of the one-time Event or this Occurrence. Clients send it unchanged when editing or deleting.
+        can_edit:
+          type: boolean
+          description: Whether the Client can edit the one-time Event or this Occurrence. False for invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
+        can_delete:
+          type: boolean
+          description: Whether the Client can delete the one-time Event or this Occurrence. False for invitations from others, Events with guests, special event types, hidden details, or Calendars without write access.
+        series:
+          description: Series details for a recurring Event. Null for a one-time Event.
+          anyOf:
+            - $ref: "#/components/schemas/CalendarSeries"
+            - type: "null"
     TaskStatus:
       type: string
       enum: [todo, doing, done]
@@ -2451,6 +2799,52 @@ components:
             title: Conflict
             status: 409
             detail: The Google Connection is not connected.
+    InvalidCalendarOccurrenceQuery:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: A required query parameter is missing or invalid, the date range is empty or exceeds 62 civil days, or the `Contract-Version` header is rejected.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: The to query parameter must be after from and at most 62 days later.
+    InvalidCalendarEventQuery:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The ID is not a UUIDv7, `occurrence_start` is missing when required, supplied for a one-time Event, or has the wrong form for the series, or the `Contract-Version` header is rejected.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: An all-day Occurrence requires a civil date for occurrence_start.
+    CalendarEventNotFound:
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      description: The Event ID is unknown, the Event is no longer visible because its Calendar is hidden, unselected, or gone, or the series does not produce the requested Occurrence.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            detail: The Event or Occurrence was not found.
     ContractVersionUnsupported:
       headers:
         Contract-Version:
