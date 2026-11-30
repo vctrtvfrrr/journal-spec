@@ -9,17 +9,21 @@ How the engineering skills should consume this repo's domain documentation when 
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 
-## File structure
+## Where changes go
 
-Single-context repo (most repos):
+This repo is the canonical home of the domain glossary, the API contract and the cross-repo decisions. `journal-api` and `journal-web` consume it as a `spec/` submodule.
+
+- **Glossary terms**: `GLOSSARY.md` here is the only glossary. The services don't keep their own.
+- **Cross-repo decisions** (the contract, auth, versioning, anything both services must follow): record them as ADRs in `docs/adr/` here.
+- **Decisions that only affect one service** (persistence, UI, build, runtime): record them as ADRs in that service's `docs/adr/` (`journal-api` or `journal-web`), not here.
+
+## File structure
 
 ```
 /
-├── GLOSSARY.md
-├── docs/adr/
-│   ├── 0001-event-sourced-orders.md
-│   └── 0002-postgres-for-write-model.md
-└── src/
+├── GLOSSARY.md            ← canonical glossary
+├── openapi.yaml           ← API contract
+└── docs/adr/              ← cross-repo decisions
 ```
 
 ## Use the glossary's vocabulary
