@@ -101,9 +101,12 @@ function closedRequestBody(): Visitor {
   return {
     RequestBody(requestBody, { report, location, resolve }) {
       for (const [mediaType, { schema }] of Object.entries(requestBody.content ?? {})) {
-        if (resolve(schema).node?.additionalProperties === false) continue;
+        const body = resolve(schema).node;
+        const variants = body?.oneOf;
+        if (body?.additionalProperties === false) continue;
+        if (variants?.length && variants.every((variant) => resolve(variant).node?.additionalProperties === false)) continue;
         report({
-          message: "G-04: request body schemas set additionalProperties to false.",
+          message: "G-04: a request body schema or each of its oneOf variants sets additionalProperties to false.",
           location: location.child(["content", mediaType, "schema"]),
         });
       }

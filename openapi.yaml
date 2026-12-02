@@ -2475,6 +2475,193 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /rhythms/{id}/entries/{date}:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/RhythmId"
+      - $ref: "#/components/parameters/RhythmDate"
+    put:
+      tags: [Rhythms]
+      operationId: putRhythmEntry
+      summary: Set a Rhythm Entry
+      description: |-
+        Creates or replaces the entire Rhythm Entry for the Rhythm and Civil Date. Scripts send a Device token as Bearer authentication and send the `Contract-Version` header. Every Client writes the same record. The last write that the API applies prevails. Repeating a PUT after another Client changes the Entry replaces that change.
+
+        The date must be on or after the Rhythm's start and on or before today. The API reads today in the time zone of the city for the current hour in the City Timeline. It uses UTC if that hour has no city. The owner can record practice during a Pause or End. These Entries appear in history and do not count toward Targets.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RhythmEntryInput"
+            examples:
+              walk:
+                summary: Record a walk
+                value: { type: check }
+              water:
+                summary: Record 1.25 liters
+                value: { type: counter, amount: 1.25 }
+              energy:
+                summary: Select a Scale level
+                value: { type: scale, level_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a93 }
+              repeatedMark:
+                summary: Record three Marks of one Tag value
+                value:
+                  type: tag
+                  marks:
+                    - { value_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a94, count: 3 }
+      responses:
+        "200":
+          description: The stored Rhythm Entry.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RhythmEntry"
+              examples:
+                walk:
+                  value: { date: "2026-12-03", type: check }
+                water:
+                  value: { date: "2026-12-03", type: counter, amount: 1.25 }
+                energy:
+                  value: { date: "2026-12-03", type: scale, level_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a93 }
+                repeatedMark:
+                  value:
+                    date: "2026-12-03"
+                    type: tag
+                    marks:
+                      - { value_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a94, count: 3 }
+        "400":
+          $ref: "#/components/responses/RhythmRecordingBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/RhythmNotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/RhythmEntryRejected"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags: [Rhythms]
+      operationId: deleteRhythmEntry
+      summary: Delete a Rhythm Entry
+      description: Deletes the Rhythm Entry for this date. A Rhythm Note for the same date remains available. The same date limits apply as for PUT.
+      responses:
+        "204":
+          description: The Rhythm Entry is deleted.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+        "400":
+          $ref: "#/components/responses/RhythmRecordingBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The Rhythm or its Entry for this Civil Date does not exist.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: about:blank
+                title: Not Found
+                status: 404
+                detail: This Rhythm has no Entry for 2026-12-03.
+        "422":
+          $ref: "#/components/responses/RhythmRecordingBeforeStart"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /rhythms/{id}/notes/{date}:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/RhythmId"
+      - $ref: "#/components/parameters/RhythmDate"
+    put:
+      tags: [Rhythms]
+      operationId: putRhythmNote
+      summary: Set a Rhythm Note
+      description: |-
+        Creates or replaces the Rhythm Note for the Rhythm and Civil Date. A Note can exist without a Rhythm Entry. The last write that the API applies prevails for all Clients. Scripts send a Device token as Bearer authentication and send the `Contract-Version` header.
+
+        The date must be on or after the Rhythm's start and on or before today, as for a Rhythm Entry. The owner can write a Note during a Pause or End.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RhythmNoteInput"
+            example: { text: Walked with a sore knee }
+      responses:
+        "200":
+          description: The stored Rhythm Note.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RhythmNote"
+              example: { date: "2026-12-03", text: Walked with a sore knee }
+        "400":
+          $ref: "#/components/responses/RhythmRecordingBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/RhythmNotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/RhythmRecordingBeforeStart"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags: [Rhythms]
+      operationId: deleteRhythmNote
+      summary: Delete a Rhythm Note
+      description: Deletes the Rhythm Note for this date. A Rhythm Entry for the same date remains available. The same date limits apply as for PUT.
+      responses:
+        "204":
+          description: The Rhythm Note is deleted.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+        "400":
+          $ref: "#/components/responses/RhythmRecordingBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The Rhythm or its Note for this Civil Date does not exist.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: about:blank
+                title: Not Found
+                status: 404
+                detail: This Rhythm has no Note for 2026-12-03.
+        "422":
+          $ref: "#/components/responses/RhythmRecordingBeforeStart"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
     bearerAuth:
@@ -2495,6 +2682,14 @@ components:
       schema:
         $ref: "#/components/schemas/Uuidv7"
       example: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+    RhythmDate:
+      name: date
+      in: path
+      required: true
+      description: Civil Date of the Rhythm Entry or Rhythm Note.
+      schema:
+        $ref: "#/components/schemas/CivilDate"
+      example: "2026-12-03"
     RhythmVersionStartsOn:
       name: starts_on
       in: path
@@ -2958,6 +3153,165 @@ components:
         target_period: week
         schedule: null
         step: null
+    RhythmEntryInput:
+      oneOf:
+        - $ref: "#/components/schemas/RhythmCheckEntryInput"
+        - $ref: "#/components/schemas/RhythmCounterEntryInput"
+        - $ref: "#/components/schemas/RhythmScaleEntryInput"
+        - $ref: "#/components/schemas/RhythmTagEntryInput"
+      discriminator:
+        propertyName: type
+        mapping:
+          check: "#/components/schemas/RhythmCheckEntryInput"
+          counter: "#/components/schemas/RhythmCounterEntryInput"
+          scale: "#/components/schemas/RhythmScaleEntryInput"
+          tag: "#/components/schemas/RhythmTagEntryInput"
+    RhythmCheckEntryInput:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          const: check
+    RhythmCounterEntryInput:
+      type: object
+      additionalProperties: false
+      required: [type, amount]
+      properties:
+        type:
+          type: string
+          const: counter
+        amount:
+          $ref: "#/components/schemas/RhythmCounterAmount"
+    RhythmScaleEntryInput:
+      type: object
+      additionalProperties: false
+      required: [type, level_id]
+      properties:
+        type:
+          type: string
+          const: scale
+        level_id:
+          $ref: "#/components/schemas/Uuidv7"
+          description: ID of a level that belongs to this Scale.
+    RhythmTagEntryInput:
+      type: object
+      additionalProperties: false
+      required: [type, marks]
+      properties:
+        type:
+          type: string
+          const: tag
+        marks:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/RhythmMarkCountInput"
+          description: Each value_id must belong to this Tag and appear only once. The order has no meaning.
+    RhythmMarkCountInput:
+      type: object
+      additionalProperties: false
+      required: [value_id, count]
+      properties:
+        value_id:
+          $ref: "#/components/schemas/Uuidv7"
+        count:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    RhythmEntry:
+      oneOf:
+        - $ref: "#/components/schemas/RhythmCheckEntry"
+        - $ref: "#/components/schemas/RhythmCounterEntry"
+        - $ref: "#/components/schemas/RhythmScaleEntry"
+        - $ref: "#/components/schemas/RhythmTagEntry"
+      discriminator:
+        propertyName: type
+        mapping:
+          check: "#/components/schemas/RhythmCheckEntry"
+          counter: "#/components/schemas/RhythmCounterEntry"
+          scale: "#/components/schemas/RhythmScaleEntry"
+          tag: "#/components/schemas/RhythmTagEntry"
+    RhythmCheckEntry:
+      type: object
+      required: [date, type]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        type:
+          type: string
+          const: check
+    RhythmCounterEntry:
+      type: object
+      required: [date, type, amount]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        type:
+          type: string
+          const: counter
+        amount:
+          $ref: "#/components/schemas/RhythmCounterAmount"
+    RhythmScaleEntry:
+      type: object
+      required: [date, type, level_id]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        type:
+          type: string
+          const: scale
+        level_id:
+          $ref: "#/components/schemas/Uuidv7"
+    RhythmTagEntry:
+      type: object
+      required: [date, type, marks]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        type:
+          type: string
+          const: tag
+        marks:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/RhythmMarkCount"
+          description: Each value_id appears only once. The order has no meaning.
+    RhythmMarkCount:
+      type: object
+      required: [value_id, count]
+      properties:
+        value_id:
+          $ref: "#/components/schemas/Uuidv7"
+        count:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    RhythmNoteInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          $ref: "#/components/schemas/RhythmNoteText"
+    RhythmNote:
+      type: object
+      required: [date, text]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        text:
+          $ref: "#/components/schemas/RhythmNoteText"
+          description: The Note text after the API trims leading and trailing whitespace.
+    RhythmNoteText:
+      type: string
+      pattern: '\S'
+      description: The API trims leading and trailing whitespace. The result must have 1 to 500 Unicode code points.
+      example: Walked with a sore knee
     RhythmPauseInput:
       type: object
       additionalProperties: false
@@ -3956,6 +4310,79 @@ components:
         detail:
           type: string
   responses:
+    RhythmRecordingBadRequest:
+      description: The ID, Civil Date, or request body is invalid, or the Contract-Version header is rejected.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/ValidationProblem"
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          examples:
+            futureDate:
+              summary: The Civil Date is after today
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: A Rhythm Entry or Rhythm Note cannot use a date after today.
+            duplicateMarkValue:
+              summary: The Tag Entry repeats a value ID
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The request body is invalid.
+                errors:
+                  - pointer: "#/marks/1/value_id"
+                    detail: Each value_id must appear only once.
+    RhythmEntryRejected:
+      description: The Entry type differs from the Rhythm's Kind, the Rhythm lacks a level or value in the Entry, or the date precedes the Rhythm's start.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/ValidationProblem"
+              - $ref: "#/components/schemas/Problem"
+          examples:
+            wrongKind:
+              summary: The Entry type differs from the Rhythm's Kind
+              value:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: This Rhythm only accepts Counter Entries.
+            missingValue:
+              summary: The Tag value does not belong to this Rhythm
+              value:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: The Tag value cannot be used.
+                errors:
+                  - pointer: "#/marks/0/value_id"
+                    detail: The value does not belong to this Rhythm.
+    RhythmRecordingBeforeStart:
+      description: The Civil Date precedes the Rhythm's start.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Unprocessable Content
+            status: 422
+            detail: The date is earlier than the Rhythm's start.
     RhythmResult:
       description: The complete Rhythm.
       headers:

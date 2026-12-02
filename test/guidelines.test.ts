@@ -156,6 +156,19 @@ async function violations(mutate: (document: Fixture) => unknown): Promise<strin
   return lintDocument(document);
 }
 
+function useDiscriminatedTaskInput(document: Fixture): void {
+  const schemas = document.components.schemas;
+  schemas.TaskInput = { oneOf: [schemaRef("ProjectTaskInput"), schemaRef("InboxTaskInput")] };
+  for (const [name, type] of [["ProjectTaskInput", "project"], ["InboxTaskInput", "inbox"]]) {
+    schemas[name] = {
+      type: "object",
+      additionalProperties: false,
+      required: ["type"],
+      properties: { type: { const: type } },
+    };
+  }
+}
+
 describe("guidelines", () => {
   it("accept the Journal API contract", async () => {
     expect(await lint("openapi.yaml")).toEqual([]);
@@ -199,6 +212,19 @@ describe("guidelines", () => {
 
   it("G-04 rejects a request body schema that allows unknown fields", async () => {
     const ids = await violations((document) => delete document.components.schemas.TaskInput.additionalProperties);
+    expect(ids).toContain("journal/g04-closed-request-body");
+  });
+
+  it("G-04 accepts a request union when every variant rejects unknown fields", async () => {
+    const ids = await violations(useDiscriminatedTaskInput);
+    expect(ids).not.toContain("journal/g04-closed-request-body");
+  });
+
+  it("G-04 rejects a request union with an open variant", async () => {
+    const ids = await violations((document) => {
+      useDiscriminatedTaskInput(document);
+      delete document.components.schemas.InboxTaskInput.additionalProperties;
+    });
     expect(ids).toContain("journal/g04-closed-request-body");
   });
 

@@ -22,7 +22,7 @@ House rules for `openapi.yaml`, on top of Redocly's `recommended-strict` ruleset
 
 ## Request bodies
 
-**G-04: Request body schemas are closed.** Every request body schema sets `additionalProperties: false`, so the API rejects unknown and read-only fields with 400.
+**G-04: Request body schemas are closed.** Set `additionalProperties: false` on the request body schema or on each of its `oneOf` variants. The API rejects unknown and read-only fields with 400.
 
 ## Contract version
 
