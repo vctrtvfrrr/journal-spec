@@ -100,4 +100,66 @@ _Avoid_: Google account, integration
 
 ### Rhythms
 
-No terms yet. A Rhythms term that collides with a word of another module takes a qualified name, as Weather Day does.
+**Rhythm**:
+A recurring practice that the owner tracks. Each **Rhythm** has its own ID, and multiple **Rhythms** can share a name.
+_Avoid_: Habit, routine, Task (Tasks)
+
+**Kind**:
+The fixed way a **Rhythm** records practice. The four **Kinds** are **Check**, **Counter**, **Scale**, and **Tag**.
+_Avoid_: Rhythm type, input type
+
+**Check**:
+A **Kind** that records whether the practice took place on a **Civil Date**.
+_Avoid_: Checkbox, boolean
+
+**Counter**:
+A **Kind** that records a positive quantity in a fixed unit of measure on a **Civil Date**.
+_Avoid_: Tally, numeric field
+
+**Scale**:
+A **Kind** that records one level from an ordered set on a **Civil Date**.
+_Avoid_: Score, numeric rating
+
+**Tag**:
+A **Kind** that records **Marks** for one or more text or emoji values on a **Civil Date**.
+_Avoid_: Category, label
+
+**Direction**:
+The rule that sets a **Target** as a minimum (`good`) or a maximum (`bad`). **Tag** always uses a minimum.
+_Avoid_: Polarity, trend
+
+**Rhythm Version**:
+The configuration of a **Rhythm** that takes effect on a specific **Civil Date**.
+_Avoid_: Revision, settings snapshot
+
+**Target**:
+The optional expected value for a **Rhythm** in a **Target Period**.
+_Avoid_: Goal, quota
+
+**Target Period**:
+The interval for a **Target**. It can be one **Civil Date**, an ISO week, a calendar month, a calendar quarter, a calendar half-year, or a calendar year.
+_Avoid_: Cadence, frequency
+
+**Scheduled Days**:
+A calendar rule that selects expected **Civil Dates** and adds a **Rhythm** to the daily list on those dates while it is active.
+_Avoid_: Reminder, Target Period
+
+**Rhythm Entry**:
+The record of a **Rhythm** on a specific **Civil Date**. A **Client** can create or replace it.
+_Avoid_: Entry, log, Occurrence (Agenda)
+
+**Rhythm Note**:
+A comment from the owner about a **Rhythm** on a specific **Civil Date**. It can exist independently of a **Rhythm Entry**.
+_Avoid_: Note (Notes), entry comment
+
+**Mark**:
+One recorded occurrence of a **Tag** value. The same **Tag** value can have several **Marks** on one **Civil Date**.
+_Avoid_: Tag value, selection
+
+**Pause**:
+An interval of **Civil Dates** during which a **Rhythm** is paused. The interval includes both its first and last **Civil Dates**.
+_Avoid_: Suspension, End
+
+**End**:
+The first **Civil Date** of an interval during which a **Rhythm** is ended. Reactivation can close that interval.
+_Avoid_: Deletion, Pause
