@@ -3,7 +3,7 @@ info:
   title: Journal API
   version: 0.11.1
   description: |-
-    API for the Projects, Tasks, Notebooks, Notes, Weather, and Agenda of a single owner.
+    API for the Projects, Tasks, Notebooks, Notes, Weather, Agenda, and Rhythms of a single owner.
 
     Collections are returned in no particular order, and Clients sort them locally unless the operation specifies an order. The Notes Timeline uses a fixed order for its pagination. The Stays of the City Timeline and the hours of a weather day are returned in time order.
 
@@ -15,7 +15,7 @@ info:
 
     After the version, the API checks authentication (401), then the origin of cookie requests (403), and only then unknown paths (404), unsupported methods (405) and the request content type (415).
 
-    Every ID is a UUIDv7 (RFC 9562), the primary key of every table: Projects, Tasks, Notebooks, Notes, Devices, weather cities, Google Connections, Calendars, and Events. This holds for the IDs that the API generates and for the IDs that a Client generates for an upsert (`PUT`). The API rejects a UUID of any other version, such as a UUIDv4, with 400.
+    Every ID is a UUIDv7 (RFC 9562), the primary key of every table: Projects, Tasks, Notebooks, Notes, Devices, weather cities, Google Connections, Calendars, Events, Rhythms, Rhythm Pauses, and Rhythm values. This holds for the IDs that the API generates and for the IDs that a Client generates for an upsert (`PUT`). The API rejects a UUID of any other version, such as a UUIDv4, with 400.
 
     Request bodies must use `Content-Type: application/json`. In a request body, `null` means "no value": it is accepted only in a field that can be empty, such as the `description`, the `parent_id` or the `date` of a Task, and is rejected with 400 in any other field. To get a field's default in a `POST` or `PUT`, or to keep its value in a `PATCH`, omit the field. Unknown or read-only fields (`id`, `created_at`, `updated_at`, `deleted_at`) are rejected with 400, even when their value is `null`.
 
@@ -41,6 +41,8 @@ tags:
     description: Hourly weather for the city where the owner is, kept as a record of the weather in every city of the City Timeline. The owner chooses the city by hand; the API fetches the weather from Open-Meteo every hour, also while every Client is closed. Every instant is in UTC.
   - name: Agenda
     description: Events of the Calendars selected in the Google Calendar of the connected Google account. The API keeps a local copy, synchronized every five minutes and on request, and serves reads from it. Writes go to Google first and reach the copy once Google confirms them.
+  - name: Rhythms
+    description: Recurring practices with configuration effective by Civil Date and a history of Pauses and Ends.
   - name: Health
     description: Whether the API can serve requests, for container and uptime probes.
 paths:
@@ -1999,6 +2001,206 @@ paths:
           $ref: "#/components/responses/InternalServerError"
         "503":
           $ref: "#/components/responses/CalendarProviderUnavailable"
+  /rhythms:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+    get:
+      tags: [Rhythms]
+      operationId: listRhythms
+      summary: List Rhythms
+      description: Includes active, paused, and ended Rhythms. The response has no fixed order.
+      responses:
+        "200":
+          description: All Rhythms.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Rhythm"
+              example: []
+        "400":
+          $ref: "#/components/responses/ContractVersionUnsupported"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [Rhythms]
+      operationId: createRhythm
+      summary: Create a Rhythm
+      description: |-
+        Creates a Rhythm and its first Rhythm Version. The Kind is fixed. Other Rhythms may have the same name.
+
+        For Scale, send the level labels from lowest to highest. Select an initial Target using the level's 1-based position in that list. The API creates the levels and version together and returns the selected level's ID as `target_level_id`. Later versions use that ID.
+
+        For Tag, send at least one value label. A value can have more than one Mark in a Rhythm Entry. For Counter, send the unit label and optionally its plural.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RhythmInput"
+            examples:
+              check:
+                summary: Walk twice per ISO week
+                value:
+                  name: Walk
+                  kind: check
+                  starts_on: "2026-11-30"
+                  version:
+                    direction: good
+                    target: 2
+                    target_period: week
+              counter:
+                summary: Record water in liters with a step of 0.25 liter
+                value:
+                  name: Water
+                  kind: counter
+                  starts_on: "2026-11-30"
+                  counter_unit: { singular: liter, plural: liters }
+                  version:
+                    step: 0.25
+              scale:
+                summary: Create a Scale with High as its daily Target
+                value:
+                  name: Energy
+                  kind: scale
+                  starts_on: "2026-11-30"
+                  values: [Low, Medium, High]
+                  version:
+                    target_level_position: 3
+                    target_period: day
+              tag:
+                summary: Track repeated Marks for each Tag value
+                value:
+                  name: Reading
+                  kind: tag
+                  starts_on: "2026-11-30"
+                  values: [Book, "📰"]
+                  version:
+                    target: 3
+                    target_period: week
+      responses:
+        "201":
+          description: The Rhythm after creation. Location points to `/rhythms/{id}`.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rhythm"
+              examples:
+                weeklyCheck:
+                  $ref: "#/components/examples/WalkRhythm"
+                scaleTarget:
+                  $ref: "#/components/examples/EnergyRhythm"
+        "400":
+          $ref: "#/components/responses/RhythmBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/RhythmConfigurationRejected"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /rhythms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/RhythmId"
+    get:
+      tags: [Rhythms]
+      operationId: getRhythm
+      summary: Get a Rhythm
+      responses:
+        "200":
+          $ref: "#/components/responses/RhythmResult"
+        "400":
+          $ref: "#/components/responses/RhythmBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/RhythmNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags: [Rhythms]
+      operationId: updateRhythm
+      summary: Update a Rhythm
+      description: |-
+        Omitted fields keep their values. The Rhythm's Kind and Counter unit of measure are fixed. The owner can correct the unit labels, such as changing "litre" to "liter". To measure in another unit, create a Rhythm.
+
+        To change the Scale levels or Tag values, send the complete list. Items with an ID keep it and get the supplied label. Items without an ID get a new ID. Duplicate IDs in the request are invalid. Deleting any value used by a Rhythm Entry or a Rhythm Version Target returns 409. For Scale, send levels in ascending order. If there is a Rhythm Entry, the relative order of the retained levels cannot change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RhythmChanges"
+            examples:
+              catalog:
+                summary: Rename values and append a new level
+                value:
+                  values:
+                    - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a91, label: Low }
+                    - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a92, label: Moderate }
+                    - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a93, label: High }
+                    - { label: Very high }
+              unitLabel:
+                summary: Correct a Counter's unit labels
+                value:
+                  counter_unit: { singular: liter, plural: liters }
+      responses:
+        "200":
+          $ref: "#/components/responses/RhythmResult"
+        "400":
+          $ref: "#/components/responses/RhythmBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/RhythmNotFound"
+        "409":
+          $ref: "#/components/responses/RhythmCatalogConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/RhythmConfigurationRejected"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags: [Rhythms]
+      operationId: deleteRhythm
+      summary: Delete a Rhythm
+      description: Deletes a Rhythm when it has no Rhythm Entry or Rhythm Note. Its configuration, catalog, and lifecycle history are deleted with it.
+      responses:
+        "204":
+          description: The Rhythm was deleted.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+        "400":
+          $ref: "#/components/responses/RhythmBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/RhythmNotFound"
+        "409":
+          $ref: "#/components/responses/RhythmHasData"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
     bearerAuth:
@@ -2011,6 +2213,14 @@ components:
       name: __Host-journal_token
       description: "The same token, set by `POST /devices` with `token_delivery: cookie`. Used only when the request has no `Authorization` header."
   parameters:
+    RhythmId:
+      name: id
+      in: path
+      required: true
+      description: ID of the Rhythm.
+      schema:
+        $ref: "#/components/schemas/Uuidv7"
+      example: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
     CalendarEventId:
       name: id
       in: path
@@ -2115,7 +2325,386 @@ components:
       required: true
       schema:
         type: string
+  examples:
+    WalkRhythm:
+      summary: Check with a minimum of two dates of practice per ISO week
+      value:
+        id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+        name: Walk
+        kind: check
+        values: []
+        versions:
+          - starts_on: "2026-11-30"
+            direction: good
+            target: 2
+            target_level_id: null
+            target_period: week
+            schedule: null
+            step: null
+        pauses: []
+        ended_periods: []
+        counter_unit: null
+        created_at: "2026-11-30T14:00:00Z"
+        updated_at: "2026-11-30T14:00:00Z"
+    EnergyRhythm:
+      summary: Scale with the highest level as its daily Target
+      value:
+        id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a98
+        name: Energy
+        kind: scale
+        values:
+          - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a91, label: Low }
+          - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a92, label: Medium }
+          - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a93, label: High }
+        versions:
+          - starts_on: "2026-11-30"
+            direction: good
+            target: null
+            target_level_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a93
+            target_period: day
+            schedule: null
+            step: null
+        pauses: []
+        ended_periods: []
+        counter_unit: null
+        created_at: "2026-11-30T14:00:00Z"
+        updated_at: "2026-11-30T14:00:00Z"
   schemas:
+    CivilDate:
+      type: string
+      format: date
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      description: A date that exists on the Gregorian calendar, with no time or time zone.
+      example: "2026-12-03"
+    RhythmKind:
+      type: string
+      enum: [check, counter, scale, tag]
+      description: The fixed form of a Rhythm Entry. Check records presence, Counter records a quantity, Scale selects an ordered level, and Tag counts Marks by value.
+      example: check
+    RhythmDirection:
+      type: string
+      enum: [good, bad]
+      description: Good sets a minimum Target. Bad sets a maximum Target.
+      example: good
+    RhythmTargetPeriod:
+      type: string
+      enum: [day, week, month, quarter, semester, year]
+      description: A Civil Date, ISO week starting on Monday, calendar month, calendar quarter, half calendar year, or calendar year.
+      example: week
+    RhythmWeekday:
+      type: string
+      enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+      example: monday
+    RhythmDailySchedule:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          const: daily
+      example: { type: daily }
+    RhythmWeekdaysSchedule:
+      type: object
+      additionalProperties: false
+      required: [type, weekdays]
+      properties:
+        type:
+          type: string
+          const: weekdays
+        weekdays:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/RhythmWeekday"
+      example: { type: weekdays, weekdays: [monday, wednesday, friday] }
+    RhythmMonthDaySchedule:
+      type: object
+      additionalProperties: false
+      required: [type, day]
+      properties:
+        type:
+          type: string
+          const: month_day
+        day:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: Day of the month. In a shorter month, use its last day.
+      example: { type: month_day, day: 15 }
+    RhythmMonthLastDaySchedule:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          const: month_last_day
+      example: { type: month_last_day }
+    RhythmSchedule:
+      description: The rule that selects Scheduled Days.
+      oneOf:
+        - $ref: "#/components/schemas/RhythmDailySchedule"
+        - $ref: "#/components/schemas/RhythmWeekdaysSchedule"
+        - $ref: "#/components/schemas/RhythmMonthDaySchedule"
+        - $ref: "#/components/schemas/RhythmMonthLastDaySchedule"
+      discriminator:
+        propertyName: type
+        mapping:
+          daily: "#/components/schemas/RhythmDailySchedule"
+          weekdays: "#/components/schemas/RhythmWeekdaysSchedule"
+          month_day: "#/components/schemas/RhythmMonthDaySchedule"
+          month_last_day: "#/components/schemas/RhythmMonthLastDaySchedule"
+      example: { type: weekdays, weekdays: [monday, friday] }
+    RhythmNumericTarget:
+      type: number
+      minimum: 0
+      maximum: 999999999.999
+      multipleOf: 0.001
+      description: A Check count of practiced dates, a Counter quantity in its fixed unit, or a Tag count of Marks. Check and Tag require integers. A daily Check accepts 1, or 0 with Direction bad. A periodic Check accepts positive integers, or 0 with Direction bad. Counter and Tag require positive values.
+      example: 2
+    RhythmCounterAmount:
+      type: number
+      minimum: 0.001
+      maximum: 999999999.999
+      multipleOf: 0.001
+      description: A Counter quantity with up to three decimal places in the Counter's fixed unit. Counter arithmetic uses exact thousandths. For example, 0.1 plus 0.2 meets a maximum Target of 0.3.
+      example: 0.25
+    RhythmName:
+      type: string
+      minLength: 1
+      maxLength: 40
+      pattern: '\S'
+      example: Walk
+    RhythmValueLabel:
+      type: string
+      minLength: 1
+      maxLength: 20
+      pattern: '\S'
+      example: "📰"
+    RhythmValue:
+      type: object
+      required: [id, label]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuidv7"
+        label:
+          $ref: "#/components/schemas/RhythmValueLabel"
+      example: { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a93, label: High }
+    RhythmValueInput:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuidv7"
+          description: Existing value to keep. Omit the ID to create a value.
+        label:
+          $ref: "#/components/schemas/RhythmValueLabel"
+      example: { label: Very high }
+    RhythmCounterUnitLabel:
+      type: string
+      minLength: 1
+      maxLength: 20
+      pattern: '\S'
+      example: liter
+    RhythmCounterUnit:
+      type: object
+      required: [singular, plural]
+      properties:
+        singular:
+          $ref: "#/components/schemas/RhythmCounterUnitLabel"
+        plural:
+          $ref: "#/components/schemas/RhythmCounterUnitLabel"
+      example: { singular: liter, plural: liters }
+    RhythmCounterUnitInput:
+      type: object
+      additionalProperties: false
+      required: [singular]
+      properties:
+        singular:
+          $ref: "#/components/schemas/RhythmCounterUnitLabel"
+        plural:
+          $ref: "#/components/schemas/RhythmCounterUnitLabel"
+          description: Uses the singular label when omitted.
+      example: { singular: liter, plural: liters }
+    RhythmInitialVersionInput:
+      type: object
+      additionalProperties: false
+      description: Initial configuration. Supply a Target Period only with exactly one Target. For Scale, use a 1-based level position and the day period. For other Kinds, use a numeric Target.
+      properties:
+        direction:
+          $ref: "#/components/schemas/RhythmDirection"
+          description: Defaults to good. For Tag, omit this field. Its Targets are always minimums.
+        target:
+          $ref: "#/components/schemas/RhythmNumericTarget"
+        target_level_position:
+          type: integer
+          minimum: 1
+          description: Scale only. The Target level's position in the initial list, starting at 1.
+        target_period:
+          $ref: "#/components/schemas/RhythmTargetPeriod"
+          description: Supply this with either a numeric Target or a Scale level position. A Scale Target always uses day.
+        schedule:
+          $ref: "#/components/schemas/RhythmSchedule"
+        step:
+          $ref: "#/components/schemas/RhythmCounterAmount"
+          description: Counter only. Defaults to 1.
+      dependentRequired:
+        target: [target_period]
+        target_level_position: [target_period]
+      example: { direction: good, target: 2, target_period: week }
+    RhythmVersion:
+      type: object
+      required: [starts_on, direction, target, target_level_id, target_period, schedule, step]
+      properties:
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+        direction:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmDirection"
+            - type: "null"
+          description: Null for Tag.
+        target:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmNumericTarget"
+            - type: "null"
+          description: Null for Scale or when there is no Target.
+        target_level_id:
+          anyOf:
+            - $ref: "#/components/schemas/Uuidv7"
+            - type: "null"
+          description: The ID of the Scale Target level, or null.
+        target_period:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmTargetPeriod"
+            - type: "null"
+          description: Null when there is no Target.
+        schedule:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmSchedule"
+            - type: "null"
+          description: Null when there is no Scheduled Days rule.
+        step:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmCounterAmount"
+            - type: "null"
+          description: The step of a Counter, or null for other Kinds.
+      example:
+        starts_on: "2026-11-30"
+        direction: good
+        target: 2
+        target_level_id: null
+        target_period: week
+        schedule: null
+        step: null
+    RhythmPause:
+      type: object
+      required: [id, starts_on, ends_on]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuidv7"
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+        ends_on:
+          $ref: "#/components/schemas/CivilDate"
+      description: A Pause that includes its first and last Civil Dates.
+      example: { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a94, starts_on: "2026-12-10", ends_on: "2026-12-20" }
+    RhythmEndedPeriod:
+      type: object
+      required: [starts_on, ends_on]
+      properties:
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+        ends_on:
+          anyOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: The last Civil Date in the interval, or null while the interval is open.
+      example: { starts_on: "2026-12-01", ends_on: "2026-12-14" }
+    Rhythm:
+      type: object
+      required: [id, name, kind, values, versions, pauses, ended_periods, counter_unit, created_at, updated_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuidv7"
+        name:
+          $ref: "#/components/schemas/RhythmName"
+        kind:
+          $ref: "#/components/schemas/RhythmKind"
+        values:
+          type: array
+          items:
+            $ref: "#/components/schemas/RhythmValue"
+          description: Scale levels from lowest to highest, Tag values, or an empty list for Check and Counter.
+        versions:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RhythmVersion"
+          description: Ordered by starts_on from earliest to latest. The first Rhythm Version defines the Rhythm's start.
+        pauses:
+          type: array
+          items:
+            $ref: "#/components/schemas/RhythmPause"
+          description: Ordered by starts_on from earliest to latest.
+        ended_periods:
+          type: array
+          items:
+            $ref: "#/components/schemas/RhythmEndedPeriod"
+          description: Ordered by starts_on from earliest to latest.
+        counter_unit:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmCounterUnit"
+            - type: "null"
+          description: Unit labels for Counter. Null for other Kinds.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    RhythmInput:
+      type: object
+      additionalProperties: false
+      required: [name, kind, starts_on]
+      properties:
+        name:
+          $ref: "#/components/schemas/RhythmName"
+        kind:
+          $ref: "#/components/schemas/RhythmKind"
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+        version:
+          $ref: "#/components/schemas/RhythmInitialVersionInput"
+        values:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RhythmValueLabel"
+          description: Supply at least two level labels for Scale or one value label for Tag. Omit this field for Check and Counter.
+        counter_unit:
+          $ref: "#/components/schemas/RhythmCounterUnitInput"
+          description: Required for Counter. Omit this field for other Kinds.
+      example: { name: Walk, kind: check, starts_on: "2026-11-30" }
+    RhythmChanges:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/RhythmName"
+        values:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RhythmValueInput"
+          description: Scale or Tag only. Give the complete list, with at least two levels for Scale or at least one value for Tag.
+        counter_unit:
+          $ref: "#/components/schemas/RhythmCounterUnitInput"
+          description: Counter only. Corrects the label for the unit already in use.
+      example: { name: Walk outside }
     ContractVersion:
       type: string
       description: A version of this contract (`info.version`), in Semantic Versioning `MAJOR.MINOR.PATCH`.
@@ -2979,6 +3568,140 @@ components:
         detail:
           type: string
   responses:
+    RhythmResult:
+      description: The complete Rhythm.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Rhythm"
+          examples:
+            weeklyCheck:
+              $ref: "#/components/examples/WalkRhythm"
+    RhythmBadRequest:
+      description: The request is invalid or the Contract-Version header is rejected.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/ValidationProblem"
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          examples:
+            invalidName:
+              summary: Invalid request field
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The request body is invalid.
+                errors:
+                  - pointer: "#/name"
+                    detail: Must contain between 1 and 40 characters and cannot be blank.
+            invalidId:
+              summary: Invalid path ID
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: Rhythm ID must be a UUIDv7.
+            invalidDate:
+              summary: Civil Date does not exist in the calendar
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: 2026-02-30 is not a Civil Date.
+    RhythmNotFound:
+      description: The Rhythm does not exist.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            detail: Rhythm 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90 does not exist.
+    RhythmConfigurationRejected:
+      description: The configuration is incompatible with the Rhythm's Kind, the Target level position is out of range, or a referenced level or value does not belong to the Rhythm.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ValidationProblem"
+          examples:
+            incompatibleKind:
+              summary: A Counter step is supplied for a Check
+              value:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: The Rhythm configuration is incompatible with its Kind.
+                errors:
+                  - pointer: "#/version/step"
+                    detail: Step is available only for Counter.
+            missingLevel:
+              summary: The Target level does not belong to this Scale
+              value:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: The Scale Target level cannot be used.
+                errors:
+                  - pointer: "#/target_level_id"
+                    detail: The level does not belong to this Rhythm.
+    RhythmCatalogConflict:
+      description: The change would remove a level or value used by a Rhythm Entry or Rhythm Version Target, or reorder Scale levels when the Rhythm has Entries.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            valueInUse:
+              summary: A value is in use
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: A Rhythm Version Target uses the level you tried to remove.
+            reorderedLevels:
+              summary: Scale levels cannot be reordered
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: This Scale has Rhythm Entries. Keep its existing levels in the same order.
+    RhythmHasData:
+      description: The Rhythm has at least one Rhythm Entry or Rhythm Note.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            hasData:
+              summary: A Rhythm Note exists
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: A Rhythm with Entries or Notes cannot be deleted.
     CalendarNotConfigured:
       headers:
         Contract-Version:
