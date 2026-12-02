@@ -2288,7 +2288,7 @@ paths:
       tags: [Rhythms]
       operationId: deleteRhythmVersion
       summary: Delete a Rhythm Version
-      description: Deletes the version with this start date. A Rhythm must keep at least one version. Deleting the first version moves the Rhythm's start to the next version. The API rejects that change when a Rhythm Entry or Rhythm Note would be earlier than the new start.
+      description: Deletes the version with this start date. A Rhythm must keep at least one version. Deleting the first version moves the Rhythm's start to the next version. The API rejects that change when a Rhythm Entry or Rhythm Note would be earlier than the new start. The Rhythm keeps all Pauses and ended periods.
       responses:
         "200":
           $ref: "#/components/responses/RhythmResult"
@@ -2302,6 +2302,177 @@ paths:
           $ref: "#/components/responses/RhythmVersionNotFound"
         "409":
           $ref: "#/components/responses/RhythmVersionConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /rhythms/{id}/pauses:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/RhythmId"
+    post:
+      tags: [Rhythms]
+      operationId: createRhythmPause
+      summary: Pause a Rhythm
+      description: Adds a Pause that includes both endpoints. A Pause cannot overlap another Pause. It can overlap an End. On dates in both intervals, the Rhythm is ended and the Pause is preserved.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RhythmPauseInput"
+            example: { starts_on: "2026-12-10", ends_on: "2026-12-20" }
+      responses:
+        "201":
+          description: The complete Rhythm, including the new Pause.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rhythm"
+              examples:
+                pausedWhileEnded:
+                  $ref: "#/components/examples/PausedWhileEndedRhythm"
+        "400":
+          $ref: "#/components/responses/RhythmLifecycleBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/RhythmNotFound"
+        "409":
+          $ref: "#/components/responses/RhythmPauseConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /rhythms/{id}/pauses/{pause_id}:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/RhythmId"
+      - $ref: "#/components/parameters/RhythmPauseId"
+    delete:
+      tags: [Rhythms]
+      operationId: deleteRhythmPause
+      summary: Delete a Pause
+      description: Deletes the specified Pause from this Rhythm.
+      responses:
+        "200":
+          $ref: "#/components/responses/RhythmResult"
+        "400":
+          $ref: "#/components/responses/RhythmBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/RhythmPauseNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /rhythms/{id}/end:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/RhythmId"
+    post:
+      tags: [Rhythms]
+      operationId: endRhythm
+      summary: End a Rhythm
+      description: Opens an ended period on the supplied Civil Date, which cannot precede the Rhythm's start. The new interval may overlap a Pause. The Rhythm keeps its Pause and End history, and its Entries and Notes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RhythmEndInput"
+            example: { starts_on: "2026-12-01" }
+      responses:
+        "200":
+          description: The complete Rhythm with an open ended period.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rhythm"
+              example:
+                id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+                name: Walk
+                kind: check
+                values: []
+                versions:
+                  - starts_on: "2026-11-30"
+                    direction: good
+                    target: 2
+                    target_level_id: null
+                    target_period: week
+                    schedule: null
+                    step: null
+                pauses: []
+                ended_periods:
+                  - { starts_on: "2026-12-01", ends_on: null }
+                counter_unit: null
+                created_at: "2026-11-30T14:00:00Z"
+                updated_at: "2026-12-01T14:00:00Z"
+        "400":
+          $ref: "#/components/responses/RhythmLifecycleBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/RhythmNotFound"
+        "409":
+          $ref: "#/components/responses/RhythmEndConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /rhythms/{id}/reactivation:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/RhythmId"
+    post:
+      tags: [Rhythms]
+      operationId: reactivateRhythm
+      summary: Reactivate a Rhythm
+      description: |-
+        Closes the open ended period on the Civil Date before the supplied date. If reactivation is on the first date of that period, removes the period. Existing Pauses still apply. Other Rhythms may have the same name.
+
+        For example, an End starting December 1, 2026 and a Pause from December 10 through 20 leave the Rhythm ended through December 14 when it is reactivated on December 15. The Rhythm is paused from December 15 through 20.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RhythmReactivationInput"
+            example: { on: "2026-12-15" }
+      responses:
+        "200":
+          description: The complete Rhythm after reactivation.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rhythm"
+              examples:
+                reactivatedDuringPause:
+                  $ref: "#/components/examples/ReactivatedDuringPauseRhythm"
+        "400":
+          $ref: "#/components/responses/RhythmLifecycleBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/RhythmNotFound"
+        "409":
+          $ref: "#/components/responses/RhythmReactivationConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalServerError"
 components:
@@ -2332,6 +2503,14 @@ components:
       schema:
         $ref: "#/components/schemas/CivilDate"
       example: "2026-12-01"
+    RhythmPauseId:
+      name: pause_id
+      in: path
+      required: true
+      description: ID of the Pause.
+      schema:
+        $ref: "#/components/schemas/Uuidv7"
+      example: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a94
     CalendarEventId:
       name: id
       in: path
@@ -2480,6 +2659,50 @@ components:
         counter_unit: null
         created_at: "2026-11-30T14:00:00Z"
         updated_at: "2026-11-30T14:00:00Z"
+    PausedWhileEndedRhythm:
+      summary: Pause recorded during an open ended period
+      value:
+        id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+        name: Walk
+        kind: check
+        values: []
+        versions:
+          - starts_on: "2026-11-30"
+            direction: good
+            target: 2
+            target_level_id: null
+            target_period: week
+            schedule: null
+            step: null
+        pauses:
+          - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a94, starts_on: "2026-12-10", ends_on: "2026-12-20" }
+        ended_periods:
+          - { starts_on: "2026-12-01", ends_on: null }
+        counter_unit: null
+        created_at: "2026-11-30T14:00:00Z"
+        updated_at: "2026-12-10T14:00:00Z"
+    ReactivatedDuringPauseRhythm:
+      summary: Closed ended period with the Pause still in place
+      value:
+        id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+        name: Walk
+        kind: check
+        values: []
+        versions:
+          - starts_on: "2026-11-30"
+            direction: good
+            target: 2
+            target_level_id: null
+            target_period: week
+            schedule: null
+            step: null
+        pauses:
+          - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a94, starts_on: "2026-12-10", ends_on: "2026-12-20" }
+        ended_periods:
+          - { starts_on: "2026-12-01", ends_on: "2026-12-14" }
+        counter_unit: null
+        created_at: "2026-11-30T14:00:00Z"
+        updated_at: "2026-12-15T14:00:00Z"
   schemas:
     CivilDate:
       type: string
@@ -2735,6 +2958,36 @@ components:
         target_period: week
         schedule: null
         step: null
+    RhythmPauseInput:
+      type: object
+      additionalProperties: false
+      required: [starts_on, ends_on]
+      properties:
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: First date of the Pause. It cannot precede the Rhythm's start.
+        ends_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Last date of the Pause. It must be on or after starts_on.
+      example: { starts_on: "2026-12-10", ends_on: "2026-12-20" }
+    RhythmEndInput:
+      type: object
+      additionalProperties: false
+      required: [starts_on]
+      properties:
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: First date of the ended period. It cannot precede the Rhythm's start.
+      example: { starts_on: "2026-12-01" }
+    RhythmReactivationInput:
+      type: object
+      additionalProperties: false
+      required: ["on"]
+      properties:
+        "on":
+          $ref: "#/components/schemas/CivilDate"
+          description: First date after the ended period. It must be on or after the date that opened the period.
+      example: { "on": "2026-12-15" }
     RhythmPause:
       type: object
       required: [id, starts_on, ends_on]
@@ -3858,6 +4111,109 @@ components:
                 title: Conflict
                 status: 409
                 detail: This Scale has Rhythm Entries. Keep its existing levels in the same order.
+    RhythmLifecycleBadRequest:
+      description: The request has invalid fields or dates, including an inverted Pause, a Pause or End before the Rhythm's start, or a reactivation before the open End. A rejected Contract-Version header returns a ContractVersionProblem.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/ValidationProblem"
+              - $ref: "#/components/schemas/Problem"
+              - $ref: "#/components/schemas/ContractVersionProblem"
+          examples:
+            invertedPause:
+              summary: A Pause must end on or after its first date
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The Pause dates are invalid.
+                errors:
+                  - pointer: "#/ends_on"
+                    detail: The last date must be on or after the first date.
+            beforeRhythmStart:
+              summary: The End begins before the Rhythm
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The date is earlier than the Rhythm's start.
+            beforeEnd:
+              summary: The reactivation is earlier than the End
+              value:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: Reactivation must be on or after 2026-12-01.
+    RhythmPauseNotFound:
+      description: The Rhythm does not exist or the Pause does not belong to it.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            detail: This Rhythm has no Pause with ID 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a94.
+    RhythmPauseConflict:
+      description: The requested Pause overlaps an existing Pause, including when they share an endpoint.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Conflict
+            status: 409
+            detail: The Rhythm already has a Pause from 2026-12-10 through 2026-12-20.
+    RhythmEndConflict:
+      description: The Rhythm already has an open ended period, or the new period would overlap a closed ended period.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            alreadyEnded:
+              summary: An ended period is already open
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The Rhythm has an open ended period starting on 2026-12-01.
+            overlapsEnd:
+              summary: The new period would overlap a closed period
+              value:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: The new ended period would overlap the period from 2026-12-01 through 2026-12-14.
+    RhythmReactivationConflict:
+      description: The Rhythm has no open ended period to close.
+      headers:
+        Contract-Version:
+          $ref: "#/components/headers/ContractVersion"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Conflict
+            status: 409
+            detail: The Rhythm has no open ended period.
     RhythmHasData:
       description: The Rhythm has at least one Rhythm Entry or Rhythm Note.
       headers:
