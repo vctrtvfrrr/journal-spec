@@ -3787,11 +3787,13 @@ components:
           description: The first date of the nominal window, inclusive.
         ends_on:
           $ref: "#/components/schemas/CivilDate"
-          description: The last date of the nominal window, inclusive.
+          description: >-
+            The last date of the nominal window, inclusive, or 9999-12-31 if the window extends beyond that Civil Date.
+            Daily progress for such a window shows only the amount done.
         done:
           type: number
           minimum: 0
-          description: The total of qualifying Entries through the requested date, inclusive. For Counter, the API sums quantities in exact thousandths.
+          description: The total of qualifying Rhythm Entries through the requested date, inclusive. For Counter, the API sums quantities in exact thousandths.
         target:
           anyOf:
             - $ref: "#/components/schemas/RhythmNumericTarget"
