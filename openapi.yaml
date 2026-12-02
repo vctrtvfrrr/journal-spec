@@ -2008,7 +2008,9 @@ paths:
       tags: [Rhythms]
       operationId: listRhythms
       summary: List Rhythms
-      description: Includes active, paused, and ended Rhythms. The response has no fixed order.
+      description: |-
+        Includes active, paused, and ended Rhythms. The response has no fixed order.
+        A report selector can use the first version date and the End intervals to show each Rhythm's periods of activity.
       responses:
         "200":
           description: All Rhythms.
@@ -2473,6 +2475,188 @@ paths:
           $ref: "#/components/responses/RhythmReactivationConflict"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /rhythms/{id}/report:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/RhythmId"
+    get:
+      tags: [Rhythms]
+      operationId: getRhythmReport
+      summary: Get a Rhythm report
+      description: |-
+        Returns one daily fact per Civil Date and one bucket per calendar period that overlaps the request. Both ends of the request are inclusive. The API accepts past and future dates. Weeks start on Monday. Months, quarters, semesters, and years follow the Gregorian calendar. The first and last buckets include only dates in the request.
+
+        Daily facts, totals, and evaluations use the same snapshot of the Rhythm. Totals include Entries during a Pause or End. The Counter average and numeric Target comparisons use active dates only, including active dates outside Scheduled Days. An active date without an Entry contributes zero to the Counter average and to numeric Target comparisons.
+
+        An active date is expected if its Schedule selects it or it has no Schedule. The expected count is independent of any numeric Target. A Schedule alone gives expected dates and raw totals. An explicit numeric Target gives a separate threshold and verdict when it applies.
+
+        The API resolves Target windows as in `getRhythmDay`. A subperiod is the part of one resolved numeric Target window that falls in the bucket. Its threshold is the configured Target multiplied by eligible days and divided by nominal days. A subperiod with zero eligible days has no threshold or verdict. If the denominator is zero, the subperiod also has no threshold or verdict.
+
+        For nominal days, each date has weight one if its Schedule selects it or it has no Schedule, and zero otherwise. This uses the full calendar window before clipping for the request, bucket, Rhythm start, Pause, End, or a change of Target Period. Dates before the Rhythm start use the first Rhythm Version's Schedule for nominal days. Eligible days have the same weight rule and include only active dates covered by the subperiod.
+
+        When applicable numeric subperiods share a Direction, the bucket adds their unrounded threshold shares and rounds once. It counts activity on covered active dates with a numeric Target of that Direction, including off-schedule dates. When applicable Directions differ, the bucket has no combined evaluation, and each applicable subperiod keeps its own evaluation. Tag uses Direction good for its numeric Target.
+
+        Check and Tag thresholds round to the nearest integer. Counter uses exact thousandths for input and sums. A fractional Counter threshold or average rounds to the nearest thousandth. A half tie rounds up. The API compares the actual value against the same rounded threshold it returns. A daily fact uses the same daily evaluation as `getRhythmDay`.
+
+        A Schedule of Tuesday, Wednesday, and Saturday in December 2026 gives 14 expected dates if the Rhythm is active throughout. An unscheduled weekly Check Target of 3 gives a rounded threshold of 13 across those 31 active dates. A weekly Check Target of 3 with one of two planned dates eligible gives a threshold of 2.
+
+        Scale compares the ordered level to its Target on each applicable date. Expected dates without an Entry count in the expected total and have no daily verdict. The bucket counts Entries by level and counts daily verdicts that meet the Target. The daily series preserves the level ID of each Entry.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First Civil Date in the report.
+          schema:
+            $ref: "#/components/schemas/CivilDate"
+          example: "2026-12-01"
+        - name: to
+          in: query
+          required: true
+          description: Last Civil Date in the report. It must be on or after from.
+          schema:
+            $ref: "#/components/schemas/CivilDate"
+          example: "2026-12-31"
+        - name: granularity
+          in: query
+          required: true
+          description: Calendar period for each bucket.
+          schema:
+            $ref: "#/components/schemas/RhythmTargetPeriod"
+          example: month
+      responses:
+        "200":
+          description: The Rhythm, its daily series, and its aggregate buckets.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RhythmReport"
+              examples:
+                mixedDirections:
+                  summary: Two daily Check Targets with different Directions in a partial monthly bucket
+                  value:
+                    rhythm:
+                      id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+                      name: Walk
+                      kind: check
+                      values: []
+                      counter_unit: null
+                      versions:
+                        - { starts_on: "2026-12-01", direction: good, target: 1, target_level_id: null, target_period: day, schedule: null, step: null }
+                        - { starts_on: "2026-12-02", direction: bad, target: 0, target_level_id: null, target_period: day, schedule: null, step: null }
+                      pauses: []
+                      ended_periods: []
+                      created_at: "2026-12-01T12:00:00Z"
+                      updated_at: "2026-12-02T12:00:00Z"
+                    from: "2026-12-01"
+                    to: "2026-12-02"
+                    granularity: month
+                    days:
+                      - date: "2026-12-01"
+                        state: expected
+                        entry: { date: "2026-12-01", type: check }
+                        note: { date: "2026-12-01", text: Walked with a sore knee }
+                        daily_met: true
+                      - date: "2026-12-02"
+                        state: expected
+                        entry: { date: "2026-12-02", type: check }
+                        note: null
+                        daily_met: false
+                    buckets:
+                      - starts_on: "2026-12-01"
+                        ends_on: "2026-12-02"
+                        active_days: 2
+                        expected_days: 2
+                        totals: { kind: check, practiced_days: 2 }
+                        evaluation: null
+                        subperiods:
+                          - starts_on: "2026-12-01"
+                            ends_on: "2026-12-01"
+                            period: day
+                            eligible_days: 1
+                            nominal_days: 1
+                            evaluation: { direction: good, done: 1, threshold: 1, met: true }
+                          - starts_on: "2026-12-02"
+                            ends_on: "2026-12-02"
+                            period: day
+                            eligible_days: 1
+                            nominal_days: 1
+                            evaluation: { direction: bad, done: 1, threshold: 0, met: false }
+                scale:
+                  summary: Ordered Scale levels and an expected date with no Entry
+                  value:
+                    rhythm:
+                      id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa0
+                      name: Energy
+                      kind: scale
+                      values:
+                        - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa1, label: Low }
+                        - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa2, label: High }
+                      counter_unit: null
+                      versions:
+                        - starts_on: "2026-12-01"
+                          direction: good
+                          target: null
+                          target_level_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa2
+                          target_period: day
+                          schedule: null
+                          step: null
+                      pauses: []
+                      ended_periods: []
+                      created_at: "2026-12-01T12:00:00Z"
+                      updated_at: "2026-12-01T12:00:00Z"
+                    from: "2026-12-01"
+                    to: "2026-12-02"
+                    granularity: week
+                    days:
+                      - date: "2026-12-01"
+                        state: expected
+                        entry: { date: "2026-12-01", type: scale, level_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa2 }
+                        note: null
+                        daily_met: true
+                      - date: "2026-12-02"
+                        state: expected
+                        entry: null
+                        note: null
+                        daily_met: null
+                    buckets:
+                      - starts_on: "2026-12-01"
+                        ends_on: "2026-12-02"
+                        active_days: 2
+                        expected_days: 2
+                        totals:
+                          kind: scale
+                          levels:
+                            - { level_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa1, count: 0 }
+                            - { level_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa2, count: 1 }
+                          met_days: 1
+                        evaluation: null
+                        subperiods: []
+        "400":
+          description: The ID or query is invalid, the range is reversed, or the API rejects the Contract-Version header.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/ValidationProblem"
+                  - $ref: "#/components/schemas/Problem"
+                  - $ref: "#/components/schemas/ContractVersionProblem"
+              example:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The report's last Civil Date must be on or after its first Civil Date.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/RhythmNotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
   /rhythms/{id}/entries/{date}:
@@ -3616,6 +3800,225 @@ components:
         met:
           type: [boolean, "null"]
           description: Whether the amount done meets the Target for this window. Null when the window shows only the amount done.
+    RhythmReport:
+      type: object
+      required: [rhythm, from, to, granularity, days, buckets]
+      properties:
+        rhythm:
+          $ref: "#/components/schemas/Rhythm"
+          description: The Rhythm, with its value catalog and lifecycle history.
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The first date in the report, inclusive.
+        to:
+          $ref: "#/components/schemas/CivilDate"
+          description: The last date in the report, inclusive.
+        granularity:
+          $ref: "#/components/schemas/RhythmTargetPeriod"
+        days:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RhythmReportDay"
+          description: One fact for every requested Civil Date, from earliest to latest.
+        buckets:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RhythmReportBucket"
+          description: Calendar buckets that cover the requested dates without gaps or overlaps, from earliest to latest.
+    RhythmReportDay:
+      type: object
+      required: [date, state, entry, note, daily_met]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        state:
+          type: string
+          enum: [expected, off_schedule, paused, out_of_effect]
+          description: |-
+            A date before the Rhythm starts or during an End is out_of_effect. An End takes precedence over an overlapping Pause. Other dates during a Pause are paused. An active date that the Schedule skips is off_schedule. All other active dates are expected.
+        entry:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmEntry"
+            - type: "null"
+          description: The Entry for the date, or null if absent.
+        note:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmNote"
+            - type: "null"
+          description: The Note for the date, or null if absent.
+        daily_met:
+          type: [boolean, "null"]
+          description: Whether the Rhythm meets its daily Target. Null if no daily Target applies or a Scale has no Entry.
+    RhythmReportBucket:
+      type: object
+      required: [starts_on, ends_on, active_days, expected_days, totals, evaluation, subperiods]
+      properties:
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: First date covered by the bucket, inclusive.
+        ends_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Last date covered by the bucket, inclusive.
+        active_days:
+          type: integer
+          minimum: 0
+          description: Number of covered dates in the expected or off_schedule state. This is the denominator for the Counter average.
+        expected_days:
+          type: integer
+          minimum: 0
+          description: Number of covered dates in the expected state, including dates without an Entry.
+        totals:
+          $ref: "#/components/schemas/RhythmReportTotals"
+        evaluation:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmReportEvaluation"
+            - type: "null"
+          description: The combined numeric evaluation. Null if there is no applicable numeric Target or the subperiods have different Directions.
+        subperiods:
+          type: array
+          items:
+            $ref: "#/components/schemas/RhythmReportSubperiod"
+          description: The applicable numeric Target subperiods, from earliest to latest. Empty when there is no applicable numeric Target, including for Scale.
+    RhythmReportSubperiod:
+      type: object
+      required: [starts_on, ends_on, period, eligible_days, nominal_days, evaluation]
+      properties:
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: First date of the resolved Target window within the bucket, inclusive.
+        ends_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Last date of the resolved Target window within the bucket, inclusive.
+        period:
+          $ref: "#/components/schemas/RhythmTargetPeriod"
+          description: The configured Target Period for this window.
+        eligible_days:
+          type: integer
+          minimum: 1
+          description: The proration numerator. Counts active dates in this subperiod that their Schedule selects or that have no Schedule.
+        nominal_days:
+          type: integer
+          minimum: 1
+          description: The proration denominator. Counts dates selected by their Schedule or without a Schedule in the full nominal calendar window before clipping.
+        evaluation:
+          $ref: "#/components/schemas/RhythmReportEvaluation"
+          description: The evaluation for this subperiod using its own rounded threshold.
+    RhythmReportEvaluation:
+      type: object
+      required: [direction, done, threshold, met]
+      properties:
+        direction:
+          $ref: "#/components/schemas/RhythmDirection"
+          description: Good sets a minimum, including for Tag. Bad sets a maximum.
+        done:
+          type: number
+          minimum: 0
+          description: The Entry total that qualifies for this comparison. Uses practiced dates for Check, quantity for Counter, or Marks for Tag.
+        threshold:
+          type: number
+          minimum: 0
+          description: The prorated and rounded threshold used for the comparison. Check and Tag use an integer. Counter uses up to three decimal places.
+        met:
+          type: boolean
+          description: True when done reaches the minimum or stays at or below the maximum.
+    RhythmReportTotals:
+      description: Aggregates by Kind. Gross counts and sums include dates during a Pause or End.
+      oneOf:
+        - $ref: "#/components/schemas/RhythmReportCheckTotals"
+        - $ref: "#/components/schemas/RhythmReportCounterTotals"
+        - $ref: "#/components/schemas/RhythmReportScaleTotals"
+        - $ref: "#/components/schemas/RhythmReportTagTotals"
+      discriminator:
+        propertyName: kind
+        mapping:
+          check: "#/components/schemas/RhythmReportCheckTotals"
+          counter: "#/components/schemas/RhythmReportCounterTotals"
+          scale: "#/components/schemas/RhythmReportScaleTotals"
+          tag: "#/components/schemas/RhythmReportTagTotals"
+    RhythmReportCheckTotals:
+      type: object
+      required: [kind, practiced_days]
+      properties:
+        kind:
+          type: string
+          const: check
+        practiced_days:
+          type: integer
+          minimum: 0
+          description: Number of covered dates with a Check Entry.
+    RhythmReportCounterTotals:
+      type: object
+      required: [kind, total, average]
+      properties:
+        kind:
+          type: string
+          const: counter
+        total:
+          type: number
+          minimum: 0
+          description: Sum of all Counter Entries in the bucket, in the Rhythm's fixed unit.
+        average:
+          type: [number, "null"]
+          minimum: 0
+          description: Sum of Counter Entries on active dates divided by active_days, rounded to the nearest thousandth. Null when there are zero active dates.
+    RhythmReportScaleTotals:
+      type: object
+      required: [kind, levels, met_days]
+      properties:
+        kind:
+          type: string
+          const: scale
+        levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/RhythmReportLevelCount"
+          description: One count per catalog level, including zero counts, ordered from lowest to highest.
+        met_days:
+          type: integer
+          minimum: 0
+          description: Number of dates with daily_met true. The expected_days count includes dates with no Entry.
+    RhythmReportLevelCount:
+      type: object
+      required: [level_id, count]
+      properties:
+        level_id:
+          $ref: "#/components/schemas/Uuidv7"
+        count:
+          type: integer
+          minimum: 0
+          description: Number of covered dates with an Entry at this level.
+    RhythmReportTagTotals:
+      type: object
+      required: [kind, total, marked_days, values]
+      properties:
+        kind:
+          type: string
+          const: tag
+        total:
+          type: integer
+          minimum: 0
+          description: Sum of all Marks in the bucket, including repeated Marks of the same value.
+        marked_days:
+          type: integer
+          minimum: 0
+          description: Number of covered dates with a Tag Entry.
+        values:
+          type: array
+          items:
+            $ref: "#/components/schemas/RhythmReportTagCount"
+          description: One count per catalog value, including zero counts, in the order of the Rhythm's catalog.
+    RhythmReportTagCount:
+      type: object
+      required: [value_id, count]
+      properties:
+        value_id:
+          $ref: "#/components/schemas/Uuidv7"
+        count:
+          type: integer
+          minimum: 0
+          description: Number of Marks of this value in the bucket, including repeats.
     RhythmPauseInput:
       type: object
       additionalProperties: false
