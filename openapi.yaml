@@ -2662,6 +2662,216 @@ paths:
           $ref: "#/components/responses/RhythmRecordingBeforeStart"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /rhythm-days/{date}:
+    parameters:
+      - $ref: "#/components/parameters/ContractVersion"
+      - $ref: "#/components/parameters/RhythmDate"
+    get:
+      tags: [Rhythms]
+      operationId: getRhythmDay
+      summary: Get the Rhythms for a Civil Date
+      description: |-
+        Returns the daily list and candidates for manual selection on the requested date. The API accepts future dates for reads. The response gives today in the time zone of the city for the current hour in the City Timeline. The API uses UTC if that hour has no city.
+
+        An active Rhythm with Scheduled Days appears on the dates its schedule selects. An active Rhythm without Scheduled Days appears every date when it has no Target or its Direction is bad. For Direction good and Tag, a Rhythm without Scheduled Days appears until it meets the applicable Target. A Rhythm with an Entry or Note for the date always appears, even during a Pause or End.
+
+        The `others` list contains all other Rhythms that have started by the requested date. It includes their state and the configuration for that date. The Client can use that configuration to display the same control as an item.
+
+        The version in effect on the requested date configures the control. A Target Period longer than one date uses the version in effect at the opening of its window. Removing a Target keeps it through the end of that window. A change to a different period takes effect at the first boundary of the new period on or after the version's start date. A later Target change can replace a pending change before it takes effect.
+
+        Progress counts Entries on active dates through the requested date, including active dates outside Scheduled Days. When the Rhythm's start, a Pause, an End, or a period change cuts the window short, progress shows only the amount done. A window with no active dates is neutral.
+      responses:
+        "200":
+          description: The Rhythms and their configuration, records, and progress for the requested date.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RhythmDay"
+              examples:
+                decemberThird:
+                  summary: Weekly Check progress, a Counter, an unrecorded Scale, and a manual candidate
+                  value:
+                    date: "2026-12-03"
+                    today: "2026-12-03"
+                    items:
+                      - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+                        name: Walk
+                        kind: check
+                        values: []
+                        counter_unit: null
+                        state: active
+                        version:
+                          starts_on: "2026-11-30"
+                          direction: good
+                          target: 3
+                          target_level_id: null
+                          target_period: week
+                          schedule: null
+                          step: null
+                        entry: { date: "2026-12-03", type: check }
+                        note: { date: "2026-12-03", text: Walked with a sore knee }
+                        daily_met: null
+                        progress:
+                          period: week
+                          starts_on: "2026-11-30"
+                          ends_on: "2026-12-06"
+                          done: 2
+                          target: 3
+                          met: false
+                      - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a91
+                        name: Water
+                        kind: counter
+                        values: []
+                        counter_unit: { singular: liter, plural: liters }
+                        state: active
+                        version:
+                          starts_on: "2026-11-30"
+                          direction: good
+                          target: null
+                          target_level_id: null
+                          target_period: null
+                          schedule: null
+                          step: 0.25
+                        entry: { date: "2026-12-03", type: counter, amount: 1.25 }
+                        note: null
+                        daily_met: null
+                        progress: null
+                      - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa0
+                        name: Energy
+                        kind: scale
+                        values:
+                          - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa1, label: Low }
+                          - { id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa2, label: High }
+                        counter_unit: null
+                        state: active
+                        version:
+                          starts_on: "2026-11-30"
+                          direction: good
+                          target: null
+                          target_level_id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1aa2
+                          target_period: day
+                          schedule: null
+                          step: null
+                        entry: null
+                        note: null
+                        daily_met: null
+                        progress: null
+                    others:
+                      - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a95
+                        name: Meditation
+                        kind: check
+                        values: []
+                        counter_unit: null
+                        state: active
+                        version:
+                          starts_on: "2026-11-30"
+                          direction: good
+                          target: null
+                          target_level_id: null
+                          target_period: null
+                          schedule: { type: weekdays, weekdays: [wednesday] }
+                          step: null
+                        entry: null
+                        note: null
+                        daily_met: null
+                        progress: null
+                dailyCeilingAndPause:
+                  summary: An empty Counter meets its ceiling, and a Note keeps a paused Rhythm visible
+                  value:
+                    date: "2026-12-11"
+                    today: "2026-12-12"
+                    items:
+                      - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a96
+                        name: Coffee
+                        kind: counter
+                        values: []
+                        counter_unit: { singular: cup, plural: cups }
+                        state: active
+                        version:
+                          starts_on: "2026-11-30"
+                          direction: bad
+                          target: 2
+                          target_level_id: null
+                          target_period: day
+                          schedule: null
+                          step: 0.5
+                        entry: null
+                        note: null
+                        daily_met: true
+                        progress: null
+                      - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a90
+                        name: Walk
+                        kind: check
+                        values: []
+                        counter_unit: null
+                        state: paused
+                        version:
+                          starts_on: "2026-11-30"
+                          direction: good
+                          target: 3
+                          target_level_id: null
+                          target_period: week
+                          schedule: null
+                          step: null
+                        entry: null
+                        note: { date: "2026-12-11", text: Rested my knee }
+                        daily_met: null
+                        progress:
+                          period: week
+                          starts_on: "2026-12-07"
+                          ends_on: "2026-12-13"
+                          done: 1
+                          target: null
+                          met: null
+                    others:
+                      - id: 0190f3a2-7c1e-7b3d-9a4f-2c8e5d6b1a95
+                        name: Meditation
+                        kind: check
+                        values: []
+                        counter_unit: null
+                        state: ended
+                        version:
+                          starts_on: "2026-11-30"
+                          direction: good
+                          target: null
+                          target_level_id: null
+                          target_period: null
+                          schedule: null
+                          step: null
+                        entry: null
+                        note: null
+                        daily_met: null
+                        progress: null
+                futureDate:
+                  summary: Read a future date before any Rhythms have started
+                  value:
+                    date: "2026-11-29"
+                    today: "2026-11-28"
+                    items: []
+                    others: []
+        "400":
+          description: The Civil Date is invalid or the Contract-Version header is rejected.
+          headers:
+            Contract-Version:
+              $ref: "#/components/headers/ContractVersion"
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - $ref: "#/components/schemas/ContractVersionProblem"
+              example:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: 2026-02-30 is not a Civil Date.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
     bearerAuth:
@@ -2686,7 +2896,7 @@ components:
       name: date
       in: path
       required: true
-      description: Civil Date of the Rhythm Entry or Rhythm Note.
+      description: Civil Date of the Rhythm Entry, Rhythm Note, or Rhythm Day.
       schema:
         $ref: "#/components/schemas/CivilDate"
       example: "2026-12-03"
@@ -2902,8 +3112,8 @@ components:
     CivilDate:
       type: string
       format: date
-      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-      description: A date that exists on the Gregorian calendar, with no time or time zone.
+      pattern: '^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      description: A date that exists on the Gregorian calendar in years 0001 through 9999, with no time or time zone.
       example: "2026-12-03"
     RhythmKind:
       type: string
@@ -3312,6 +3522,100 @@ components:
       pattern: '\S'
       description: The API trims leading and trailing whitespace. The result must have 1 to 500 Unicode code points.
       example: Walked with a sore knee
+    RhythmDay:
+      type: object
+      required: [date, today, items, others]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+          description: The requested Civil Date.
+        today:
+          $ref: "#/components/schemas/CivilDate"
+          description: The current Civil Date that the API uses as the latest date for Entry and Note writes.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RhythmDayItem"
+          description: Rhythms that appear automatically on the requested date.
+        others:
+          type: array
+          items:
+            $ref: "#/components/schemas/RhythmDayItem"
+          description: Other Rhythms that have started and can appear through manual selection.
+    RhythmDayItem:
+      type: object
+      required: [id, name, kind, values, counter_unit, state, version, entry, note, daily_met, progress]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuidv7"
+        name:
+          $ref: "#/components/schemas/RhythmName"
+        kind:
+          $ref: "#/components/schemas/RhythmKind"
+        values:
+          type: array
+          items:
+            $ref: "#/components/schemas/RhythmValue"
+          description: The value catalog. Scale levels appear in order from lowest to highest.
+        counter_unit:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmCounterUnit"
+            - type: "null"
+          description: The fixed unit of a Counter, or null for other Kinds.
+        state:
+          $ref: "#/components/schemas/RhythmDayState"
+        version:
+          $ref: "#/components/schemas/RhythmVersion"
+          description: The version in effect on the requested date. It configures the control and Scheduled Days.
+        entry:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmEntry"
+            - type: "null"
+          description: The Rhythm Entry for the requested date, or null when the date has no Entry.
+        note:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmNote"
+            - type: "null"
+          description: The Rhythm Note for the requested date, or null when the date has no Note.
+        daily_met:
+          type: [boolean, "null"]
+          description: |-
+            Whether the Rhythm meets its daily Target on the requested date. A daily Target applies to an active date that the Scheduled Days rule selects, or to any active date without a rule. The verdict is null when no daily Target applies or a Scale has no selected level. Without an Entry, Check, Counter, and Tag use zero for the comparison.
+        progress:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmDayProgress"
+            - type: "null"
+          description: Progress through the requested date, or null when there is no longer Target window to display.
+    RhythmDayState:
+      type: string
+      enum: [active, paused, ended]
+      description: The state on the requested date. End takes precedence when a Pause and End overlap.
+    RhythmDayProgress:
+      type: object
+      required: [period, starts_on, ends_on, done, target, met]
+      properties:
+        period:
+          type: string
+          enum: [week, month, quarter, semester, year]
+          description: An ISO week or a period of the Gregorian calendar.
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: The first date of the nominal window, inclusive.
+        ends_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: The last date of the nominal window, inclusive.
+        done:
+          type: number
+          minimum: 0
+          description: The total of qualifying Entries through the requested date, inclusive. For Counter, the API sums quantities in exact thousandths.
+        target:
+          anyOf:
+            - $ref: "#/components/schemas/RhythmNumericTarget"
+            - type: "null"
+          description: The numeric Target for this window, or null when the window shows only the amount done.
+        met:
+          type: [boolean, "null"]
+          description: Whether the amount done meets the Target for this window. Null when the window shows only the amount done.
     RhythmPauseInput:
       type: object
       additionalProperties: false
